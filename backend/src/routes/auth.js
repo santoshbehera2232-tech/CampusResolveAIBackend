@@ -2,7 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { isSupabaseConfigured } from '../config.js';
+import { config, isSupabaseConfigured } from '../config.js';
 
 const router = express.Router();
 
@@ -24,10 +24,13 @@ const updateProfileSchema = z.object({
   email_notifications_enabled: z.boolean().optional()
 });
 
-// Public health check for auth/supabase readiness (exposes NO secrets)
+// Public health check for auth/supabase readiness (exposes public anon config only; NEVER service_role)
 router.get('/status', (req, res) => {
+  const ready = isSupabaseConfigured();
   res.json({
-    supabaseConfigured: isSupabaseConfigured()
+    supabaseConfigured: ready,
+    supabaseUrl: ready ? config.supabaseUrl : '',
+    supabaseAnonKey: ready ? config.supabaseAnonKey : ''
   });
 });
 

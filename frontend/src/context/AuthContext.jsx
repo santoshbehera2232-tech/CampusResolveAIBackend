@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { getSupabaseClient } from '../lib/supabase.js';
 import { apiRequest } from '../lib/api.js';
-import { isSupabaseClientConfigured } from '../lib/config.js';
+import { getRuntimeConfig, isSupabaseClientConfigured, setRuntimeSupabaseFallback } from '../lib/config.js';
 
 const AuthContext = createContext({
   user: null,
@@ -36,7 +36,7 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [loading, setLoading] = useState(true);
-  const configured = isSupabaseClientConfigured();
+  const [configured, setConfigured] = useState(() => isSupabaseClientConfigured());
 
   const loadProfile = useCallback(async (sbUser) => {
     if (!sbUser) {
@@ -64,14 +64,40 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    const sb = getSupabaseClient();
-    if (!sb) {
-      setLoading(false);
-      return;
-    }
-
     let mounted = true;
-    sb.auth.getSession().then(async ({ data }) => {
+    let subscription = null;
+
+    async function initAuth() {
+      let sb = getSupabaseClient();
+
+      // If VITE_SUPABASE_* wasn't baked in at build time, fall back to backend's public /api/auth/status
+      if (!sb) {
+        try {
+          const { apiBaseUrl } = getRuntimeConfig();
+          const url = apiBaseUrl ? `${apiBaseUrl}/api/auth/status` : '/api/auth/status';
+          const resp = await fetch(url);
+          if (resp.ok) {
+            const status = await resp.json();
+            if (status.supabaseConfigured && status.supabaseUrl && status.supabaseAnonKey) {
+              setRuntimeSupabaseFallback({
+                supabaseUrl: status.supabaseUrl,
+                supabaseAnonKey: status.supabaseAnonKey
+              });
+              if (mounted) setConfigured(true);
+              sb = getSupabaseClient();
+            }
+          }
+        } catch {
+          // Backend unreachable; keep configured=false banner visible
+        }
+      }
+
+      if (!sb) {
+        if (mounted) setLoading(false);
+        return;
+      }
+
+      const { data } = await sb.auth.getSession();
       if (!mounted) return;
       const sessionUser = data?.session?.user || null;
       setUser(sessionUser);
@@ -79,24 +105,27 @@ export function AuthProvider({ children }) {
         await loadProfile(sessionUser);
       }
       if (mounted) setLoading(false);
-    });
 
-    const { data: sub } = sb.auth.onAuthStateChange(async (_event, session) => {
-      if (!mounted) return;
-      const nextUser = session?.user || null;
-      setUser(nextUser);
-      if (nextUser) {
-        await loadProfile(nextUser);
-      } else {
-        setProfile(null);
-        setSchemaMissing(false);
-      }
-      setLoading(false);
-    });
+      const { data: sub } = sb.auth.onAuthStateChange(async (_event, session) => {
+        if (!mounted) return;
+        const nextUser = session?.user || null;
+        setUser(nextUser);
+        if (nextUser) {
+          await loadProfile(nextUser);
+        } else {
+          setProfile(null);
+          setSchemaMissing(false);
+        }
+        setLoading(false);
+      });
+      subscription = sub?.subscription || null;
+    }
+
+    initAuth();
 
     return () => {
       mounted = false;
-      sub?.subscription?.unsubscribe();
+      subscription?.unsubscribe();
     };
   }, [loadProfile]);
 
