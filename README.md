@@ -62,5 +62,10 @@ npm run dev
 - Register a Brevo Transactional Webhook pointing to `https://your-domain/api/notifications/webhook/brevo` with header `X-Brevo-Webhook-Secret: <BREVO_WEBHOOK_SECRET>` (or Bearer token).
 
 ## Deployment Notes
-- Run `npm run build` to compile `frontend/dist/client` and `frontend/dist/server`.
-- Start production Express SSR (`NODE_ENV=production node backend/src/server.js`) behind HTTPS (Nginx/Cloudflare/Reverse Proxy) and run `uvicorn adk_service.server:app --host 127.0.0.1 --port 8001` as a private internal service.
+- **Live Render Google ADK Service (`ADK_SERVICE_URL`):** `https://campusresolveaibackend-1.onrender.com` (health check: `/health`)
+- **Express Backend + SSR (`campusresolve-backend`):**
+  - Build: `npm run install:all && npm run build`
+  - Start: `NODE_ENV=production node backend/src/server.js`
+  - Health check: `/api/health`
+  - Set `ADK_SERVICE_URL=https://campusresolveaibackend-1.onrender.com` in the Express backend's Render environment variables.
+- See [render.yaml](render.yaml) for the complete two-service Render Blueprint (`campusresolve-adk` + `campusresolve-backend`).
