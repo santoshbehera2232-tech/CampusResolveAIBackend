@@ -1,5 +1,7 @@
 # CampusResolve AI — Frontend (React + Vite + Tailwind + SSR)
 
+- **Live Vercel Deployment:** https://campus-resolve-ai-frontend-stl7-igb6s3rqe-the-titans1.vercel.app
+
 Frontend application for **CampusResolve AI — Intelligent Campus Problem Solver**, featuring:
 - Server-Side Rendered (SSR) public SEO pages (`/`, `/about`, `/features`, `/how-it-works`, `/technology`, `/faq`, `/resources`, `/press`, `/contact`, `/privacy`, `/terms`)
 - Student Portal (`/login`, `/register`, `/student`, `/student/submit`, `/student/complaints/:id`, `/student/profile`)
