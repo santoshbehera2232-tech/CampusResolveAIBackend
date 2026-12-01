@@ -1,0 +1,22 @@
+{
+  "name": "campusresolve-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CampusResolve AI — Intelligent Campus Problem Solver with Google ADK, Supabase, Express SSR, React, and Brevo",
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
+    "build": "npm --prefix frontend run build",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:adk": "adk_service\\.venv\\Scripts\\python.exe -m uvicorn adk_service.server:app --host 127.0.0.1 --port 8001 --reload",
+    "dev": "concurrently -n API,WEB,ADK -c cyan,green,magenta \"npm run dev:backend\" \"npm run dev:frontend\" \"npm run dev:adk\"",
+    "start:backend": "npm --prefix backend run start",
+    "start:adk": "adk_service\\.venv\\Scripts\\python.exe -m uvicorn adk_service.server:app --host 127.0.0.1 --port 8001",
+    "start": "concurrently -n API,ADK -c cyan,magenta \"npm run start:backend\" \"npm run start:adk\"",
+    "test:backend": "npm --prefix backend test",
+    "test:adk": "adk_service\\.venv\\Scripts\\python.exe -m pytest adk_service/tests -v"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

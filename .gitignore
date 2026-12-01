@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+adk_service/.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Builds & outputs
+dist/
+frontend/dist/
+build/
+.vite/
+
+# Environment & secrets (keep .env.example templates tracked)
+.env
+**/.env
+.env.local
+.env.*.local
+!.env.example
+!**/.env.example
+*.pem
+*.key
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

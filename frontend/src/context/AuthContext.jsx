@@ -1,0 +1,186 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { getSupabaseClient } from '../lib/supabase.js';
+import { apiRequest } from '../lib/api.js';
+import { isSupabaseClientConfigured } from '../lib/config.js';
+
+const AuthContext = createContext({
+  user: null,
+  profile: null,
+  schemaMissing: false,
+  loading: true,
+  configured: false,
+  signIn: async () => {},
+  signUp: async () => {},
+  signOut: async () => {},
+  requestPasswordReset: async () => {},
+  updatePassword: async () => {},
+  refreshProfile: async () => {}
+});
+
+function buildFallbackProfile(sbUser) {
+  const meta = sbUser?.user_metadata || {};
+  return {
+    id: sbUser.id,
+    email: sbUser.email,
+    full_name: meta.full_name || sbUser.email?.split('@')[0] || 'Student',
+    role: 'student',
+    student_roll_number: meta.student_roll_number || null,
+    department_or_hostel: meta.department_or_hostel || null,
+    preferred_language: ['en', 'hi', 'or'].includes(meta.preferred_language) ? meta.preferred_language : 'en',
+    email_notifications_enabled: true
+  };
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [schemaMissing, setSchemaMissing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const configured = isSupabaseClientConfigured();
+
+  const loadProfile = useCallback(async (sbUser) => {
+    if (!sbUser) {
+      setProfile(null);
+      setSchemaMissing(false);
+      return null;
+    }
+    try {
+      const data = await apiRequest('/api/auth/me');
+      setProfile(data.profile);
+      setSchemaMissing(Boolean(data.schemaMissing));
+      return data.profile;
+    } catch {
+      try {
+        const synced = await apiRequest('/api/auth/sync-profile', { method: 'POST' });
+        setProfile(synced.profile);
+        setSchemaMissing(Boolean(synced.schemaMissing));
+        return synced.profile;
+      } catch {
+        const fallback = buildFallbackProfile(sbUser);
+        setProfile(fallback);
+        return fallback;
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const sb = getSupabaseClient();
+    if (!sb) {
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    sb.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return;
+      const sessionUser = data?.session?.user || null;
+      setUser(sessionUser);
+      if (sessionUser) {
+        await loadProfile(sessionUser);
+      }
+      if (mounted) setLoading(false);
+    });
+
+    const { data: sub } = sb.auth.onAuthStateChange(async (_event, session) => {
+      if (!mounted) return;
+      const nextUser = session?.user || null;
+      setUser(nextUser);
+      if (nextUser) {
+        await loadProfile(nextUser);
+      } else {
+        setProfile(null);
+        setSchemaMissing(false);
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      sub?.subscription?.unsubscribe();
+    };
+  }, [loadProfile]);
+
+  const signIn = async (email, password) => {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error('Supabase Auth is not configured.');
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    const prof = await loadProfile(data.user);
+    return { user: data.user, profile: prof };
+  };
+
+  // Server-backed registration bypasses Supabase's 2-email/hr confirmation rate limit
+  const signUp = async ({ email, password, fullName, rollNumber, departmentOrHostel, preferredLanguage }) => {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error('Supabase Auth is not configured.');
+
+    await apiRequest('/api/auth/register', {
+      method: 'POST',
+      body: {
+        email,
+        password,
+        fullName,
+        rollNumber,
+        departmentOrHostel,
+        preferredLanguage: preferredLanguage || 'en'
+      }
+    });
+
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    const prof = await loadProfile(data.user);
+    return { user: data.user, session: data.session, profile: prof };
+  };
+
+  const signOut = async () => {
+    const sb = getSupabaseClient();
+    if (sb) await sb.auth.signOut();
+    setUser(null);
+    setProfile(null);
+    setSchemaMissing(false);
+  };
+
+  const requestPasswordReset = async (email) => {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error('Supabase Auth is not configured.');
+    const redirectTo = `${window.location.origin}/reset-password`;
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) throw error;
+  };
+
+  const updatePassword = async (newPassword) => {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error('Supabase Auth is not configured.');
+    const { error } = await sb.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+  };
+
+  const refreshProfile = async () => {
+    if (user) return loadProfile(user);
+    return null;
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        profile,
+        schemaMissing,
+        loading,
+        configured,
+        signIn,
+        signUp,
+        signOut,
+        requestPasswordReset,
+        updatePassword,
+        refreshProfile
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  return useContext(AuthContext);
+}
