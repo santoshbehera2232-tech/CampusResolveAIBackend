@@ -31,9 +31,19 @@ export async function createServer() {
     })
   );
 
+  const allowedOrigins = config.frontendOrigin
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   app.use(
     cors({
-      origin: config.frontendOrigin,
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error('CORS origin not allowed'));
+      },
       credentials: true
     })
   );
