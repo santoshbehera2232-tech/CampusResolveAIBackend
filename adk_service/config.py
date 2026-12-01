@@ -8,7 +8,7 @@ load_dotenv(ROOT_DIR / ".env")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite")
 EXPRESS_BACKEND_URL = (os.getenv("APP_BASE_URL") or "http://127.0.0.1:3000").rstrip("/")
 ADK_INTERNAL_SECRET = os.getenv("ADK_INTERNAL_SECRET", "dev-internal-adk-secret-change-me")
 

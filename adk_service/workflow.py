@@ -80,7 +80,7 @@ async def validate_and_normalize_node(ctx: Context) -> dict[str, Any]:
         raise
 
 
-@node(name="complaint_understanding", retry_config=RETRY_POLICY, timeout=45.0)
+@node(name="complaint_understanding", retry_config=RETRY_POLICY, timeout=90.0)
 async def complaint_understanding_node(ctx: Context) -> dict[str, Any]:
     complaint_id = ctx.state["complaint_id"]
     run_id = ctx.state["workflow_run_id"]
@@ -149,7 +149,7 @@ async def complaint_understanding_node(ctx: Context) -> dict[str, Any]:
         raise
 
 
-@node(name="investigation", retry_config=RETRY_POLICY, timeout=45.0)
+@node(name="investigation", retry_config=RETRY_POLICY, timeout=90.0)
 async def investigation_node(ctx: Context) -> dict[str, Any]:
     complaint_id = ctx.state["complaint_id"]
     run_id = ctx.state["workflow_run_id"]
@@ -285,7 +285,7 @@ async def handle_duplicate_stop_node(ctx: Context) -> dict[str, Any]:
     return {"workflow_status": "DUPLICATE_STOPPED", "duplicate_of_id": top_match}
 
 
-@node(name="priority_assessment", retry_config=RETRY_POLICY, timeout=45.0)
+@node(name="priority_assessment", retry_config=RETRY_POLICY, timeout=90.0)
 async def priority_assessment_node(ctx: Context) -> dict[str, Any]:
     complaint_id = ctx.state["complaint_id"]
     run_id = ctx.state["workflow_run_id"]
@@ -356,7 +356,7 @@ async def priority_assessment_node(ctx: Context) -> dict[str, Any]:
         raise
 
 
-@node(name="resolution_planning", retry_config=RETRY_POLICY, timeout=45.0)
+@node(name="resolution_planning", retry_config=RETRY_POLICY, timeout=90.0)
 async def resolution_planning_node(ctx: Context) -> dict[str, Any]:
     complaint_id = ctx.state["complaint_id"]
     run_id = ctx.state["workflow_run_id"]
@@ -425,7 +425,7 @@ async def resolution_planning_node(ctx: Context) -> dict[str, Any]:
         raise
 
 
-@node(name="admin_coordination", retry_config=RETRY_POLICY, timeout=45.0)
+@node(name="admin_coordination", retry_config=RETRY_POLICY, timeout=90.0)
 async def admin_coordination_node(ctx: Context) -> dict[str, Any]:
     complaint_id = ctx.state["complaint_id"]
     run_id = ctx.state["workflow_run_id"]
