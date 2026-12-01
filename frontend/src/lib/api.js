@@ -1,3 +1,4 @@
+import { getRuntimeConfig } from './config.js';
 import { getSupabaseClient } from './supabase.js';
 
 async function getAuthHeader() {
@@ -15,7 +16,11 @@ export async function apiRequest(path, { method = 'GET', body = null, isFormData
     headers['Content-Type'] = 'application/json';
   }
 
-  const res = await fetch(path, {
+  const { apiBaseUrl } = getRuntimeConfig();
+  const targetUrl =
+    apiBaseUrl && path.startsWith('/') ? `${apiBaseUrl}${path}` : path;
+
+  const res = await fetch(targetUrl, {
     method,
     headers,
     body: body === null ? undefined : isFormData ? body : JSON.stringify(body)

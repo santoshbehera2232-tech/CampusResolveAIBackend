@@ -1,12 +1,18 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const monorepoEnvExists = fs.existsSync(path.resolve(__dirname, '../.env'));
 
 export default defineConfig(({ command }) => {
   if (command === 'build') {
     process.env.NODE_ENV = 'production';
   }
   return {
-    envDir: '..',
+    envDir: monorepoEnvExists ? '..' : '.',
     plugins: [react()],
     server: {
       port: 5173,
