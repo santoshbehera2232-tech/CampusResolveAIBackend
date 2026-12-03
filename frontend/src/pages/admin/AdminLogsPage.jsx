@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { fetchAdminLogsDirect } from '../../lib/supabaseData.js';
 
 export function AdminLogsPage() {
   const [logs, setLogs] = useState([]);
@@ -11,8 +12,11 @@ export function AdminLogsPage() {
   const loadLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest('/api/admin/agent-logs');
-      setLogs(res.logs || []);
+      const res = await apiWithFallback(
+        () => apiRequest('/api/admin/agent-logs'),
+        (sb) => fetchAdminLogsDirect(sb)
+      );
+      setLogs(res?.logs || []);
     } finally {
       setLoading(false);
     }

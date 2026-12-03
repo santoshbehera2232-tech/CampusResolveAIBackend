@@ -4,10 +4,11 @@ import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { updateOwnProfileDirect } from '../../lib/supabaseData.js';
 
 export function AdminProfilePage() {
-  const { profile, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const { addToast } = useToast();
   const [form, setForm] = useState({ full_name: '', phone: '', preferred_language: 'en', email_notifications_enabled: true });
   const [saving, setSaving] = useState(false);
@@ -27,7 +28,10 @@ export function AdminProfilePage() {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiRequest('/api/auth/profile', { method: 'PATCH', body: form });
+      await apiWithFallback(
+        () => apiRequest('/api/auth/profile', { method: 'PATCH', body: form }),
+        (sb) => updateOwnProfileDirect(sb, user?.id, form)
+      );
       await refreshProfile();
       addToast('Administrator profile updated.', 'success');
     } catch (err) {

@@ -5,8 +5,9 @@ import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
 import { getSupabaseClient } from '../../lib/supabase.js';
+import { fetchStudentComplaintDetailDirect, withdrawComplaintDirect } from '../../lib/supabaseData.js';
 
 const LIFECYCLE_STAGES = ['OPEN', 'PENDING APPROVAL', 'ASSIGNED', 'IN PROGRESS', 'RESOLVED'];
 
@@ -21,7 +22,10 @@ export function ComplaintDetailPage() {
 
   const loadDetail = useCallback(async () => {
     try {
-      const res = await apiRequest(`/api/complaints/${id}`);
+      const res = await apiWithFallback(
+        () => apiRequest(`/api/complaints/${id}`),
+        (sb) => fetchStudentComplaintDetailDirect(sb, id)
+      );
       setData(res);
       setError('');
     } catch (err) {
@@ -58,7 +62,10 @@ export function ComplaintDetailPage() {
     });
     if (!ok) return;
     try {
-      await apiRequest(`/api/complaints/${id}/withdraw`, { method: 'POST' });
+      await apiWithFallback(
+        () => apiRequest(`/api/complaints/${id}/withdraw`, { method: 'POST' }),
+        (sb) => withdrawComplaintDirect(sb, id)
+      );
       addToast('Complaint withdrawn.', 'success');
       loadDetail();
     } catch (err) {

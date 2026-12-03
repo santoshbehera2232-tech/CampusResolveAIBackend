@@ -21,8 +21,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
-import { apiRequest } from '../lib/api.js';
+import { apiRequest, apiWithFallback } from '../lib/api.js';
 import { getSupabaseClient } from '../lib/supabase.js';
+import {
+  fetchInAppNotificationsDirect,
+  markAllNotificationsReadDirect,
+  markNotificationReadDirect
+} from '../lib/supabaseData.js';
 
 export function DashboardLayout({ children, title }) {
   const { user, profile, signOut } = useAuth();
@@ -38,9 +43,12 @@ export function DashboardLayout({ children, title }) {
   const loadAlerts = useCallback(async () => {
     if (!user) return;
     try {
-      const res = await apiRequest('/api/notifications/in-app');
-      setInAppAlerts(res.notifications || []);
-      setUnreadCount(res.unreadCount || 0);
+      const res = await apiWithFallback(
+        () => apiRequest('/api/notifications/in-app'),
+        (sb) => fetchInAppNotificationsDirect(sb, user.id)
+      );
+      setInAppAlerts(res?.notifications || []);
+      setUnreadCount(res?.unreadCount || 0);
     } catch {
       // ignore transiently
     }
@@ -70,7 +78,10 @@ export function DashboardLayout({ children, title }) {
   const markRead = async (alert) => {
     try {
       if (!alert.is_read) {
-        await apiRequest(`/api/notifications/in-app/${alert.id}/read`, { method: 'PATCH' });
+        await apiWithFallback(
+          () => apiRequest(`/api/notifications/in-app/${alert.id}/read`, { method: 'PATCH' }),
+          (sb) => markNotificationReadDirect(sb, alert.id)
+        );
         loadAlerts();
       }
       setBellOpen(false);
@@ -82,7 +93,10 @@ export function DashboardLayout({ children, title }) {
 
   const markAllRead = async () => {
     try {
-      await apiRequest('/api/notifications/in-app/read-all', { method: 'POST' });
+      await apiWithFallback(
+        () => apiRequest('/api/notifications/in-app/read-all', { method: 'POST' }),
+        (sb) => markAllNotificationsReadDirect(sb, user?.id)
+      );
       loadAlerts();
     } catch {
       // ignore

@@ -3,7 +3,8 @@ import { RefreshCw, RotateCcw } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { fetchAdminNotificationsDirect } from '../../lib/supabaseData.js';
 
 export function AdminNotificationsPage() {
   const { addToast, confirmAction } = useToast();
@@ -14,8 +15,11 @@ export function AdminNotificationsPage() {
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiRequest('/api/admin/notifications');
-      setNotifications(res.notifications || []);
+      const res = await apiWithFallback(
+        () => apiRequest('/api/admin/notifications'),
+        (sb) => fetchAdminNotificationsDirect(sb)
+      );
+      setNotifications(res?.notifications || []);
     } catch (err) {
       addToast(err.message || 'Failed to load notifications.', 'error');
     } finally {

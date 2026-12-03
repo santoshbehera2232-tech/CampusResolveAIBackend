@@ -5,8 +5,9 @@ import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
 import { getSupabaseClient } from '../../lib/supabase.js';
+import { fetchAdminOverviewDirect } from '../../lib/supabaseData.js';
 
 export function AdminOverviewPage() {
   const { addToast } = useToast();
@@ -15,8 +16,11 @@ export function AdminOverviewPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const ov = await apiRequest('/api/admin/overview');
-      setOverview(ov);
+      const ov = await apiWithFallback(
+        () => apiRequest('/api/admin/overview'),
+        (sb) => fetchAdminOverviewDirect(sb)
+      );
+      setOverview(ov || null);
     } catch (err) {
       addToast(err.message || 'Failed to load admin overview.', 'error');
     } finally {

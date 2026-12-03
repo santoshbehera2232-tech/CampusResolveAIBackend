@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { ImagePlus, Send } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { submitComplaintDirect } from '../../lib/supabaseData.js';
 
 const CATEGORIES = [
   'Electricity', 'Water', 'Wi-Fi', 'Computer',
@@ -12,6 +14,7 @@ const CATEGORIES = [
 ];
 
 export function SubmitComplaintPage() {
+  const { user } = useAuth();
   const { addToast } = useToast();
   const navigate = useNavigate();
 
@@ -63,13 +66,22 @@ export function SubmitComplaintPage() {
       fd.append('idempotency_key', idempotencyKey);
       if (imageFile) fd.append('image', imageFile);
 
-      const res = await apiRequest('/api/complaints', {
-        method: 'POST',
-        body: fd,
-        isFormData: true
-      });
+      const res = await apiWithFallback(
+        () =>
+          apiRequest('/api/complaints', {
+            method: 'POST',
+            body: fd,
+            isFormData: true
+          }),
+        (sb) => submitComplaintDirect(sb, user?.id, { ...form, idempotency_key: idempotencyKey }, imageFile)
+      );
 
-      addToast(`Complaint ${res.complaint.ticket_number} submitted to Google ADK workflow.`, 'success');
+      addToast(
+        res.directSupabase
+          ? `Complaint ${res.complaint.ticket_number || ''} saved to Supabase.`
+          : `Complaint ${res.complaint.ticket_number} submitted to Google ADK workflow.`,
+        'success'
+      );
       navigate(`/student/complaints/${res.complaint.id}`);
     } catch (err) {
       addToast(err.message || 'Submission failed.', 'error');

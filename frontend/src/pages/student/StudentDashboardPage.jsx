@@ -5,8 +5,9 @@ import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
 import { getSupabaseClient } from '../../lib/supabase.js';
+import { fetchStudentDashboardDirect } from '../../lib/supabaseData.js';
 
 export function StudentDashboardPage() {
   const { profile, schemaMissing: authSchemaMissing } = useAuth();
@@ -21,13 +22,25 @@ export function StudentDashboardPage() {
   const fetchData = useCallback(async () => {
     setError('');
     try {
-      const [statsRes, listRes] = await Promise.all([
-        apiRequest('/api/complaints/stats'),
-        apiRequest('/api/complaints')
-      ]);
-      setStats(statsRes.stats);
-      setComplaints(listRes.complaints || []);
-      setSchemaMissing(Boolean(statsRes.schemaMissing || listRes.schemaMissing));
+      const { statsRes, listRes } = await apiWithFallback(
+        async () => {
+          const [sRes, cRes] = await Promise.all([
+            apiRequest('/api/complaints/stats'),
+            apiRequest('/api/complaints')
+          ]);
+          return { statsRes: sRes, listRes: cRes };
+        },
+        async (sb) => {
+          const direct = await fetchStudentDashboardDirect(sb);
+          return {
+            statsRes: { stats: direct.stats, schemaMissing: direct.schemaMissing },
+            listRes: { complaints: direct.complaints, schemaMissing: direct.schemaMissing }
+          };
+        }
+      );
+      setStats({ total: 0, open: 0, inProgress: 0, resolved: 0, ...(statsRes?.stats || {}) });
+      setComplaints(listRes?.complaints || []);
+      setSchemaMissing(Boolean(statsRes?.schemaMissing || listRes?.schemaMissing));
     } catch (err) {
       setError(err.message || 'Failed to load complaints.');
     } finally {

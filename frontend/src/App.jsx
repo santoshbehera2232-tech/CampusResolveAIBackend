@@ -43,12 +43,53 @@ import { AdminProfilePage } from './pages/admin/AdminProfilePage.jsx';
 const STUDENT_ROLES = ['student'];
 const ADMIN_ROLES = ['admin', 'super_admin'];
 
+class PortalErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error.' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+          <div className="max-w-md w-full rounded-2xl border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-900 p-6 text-center shadow-sm space-y-4">
+            <h1 className="text-lg font-bold text-slate-900 dark:text-white">Unable to render page</h1>
+            <p className="text-sm text-slate-600 dark:text-slate-300">{this.state.message}</p>
+            <div className="flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold"
+              >
+                Reload
+              </button>
+              <a
+                href="/"
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200"
+              >
+                Go Home
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function AppRoutes() {
   return (
-    <ThemeProvider>
-      <ToastProvider>
-        <AuthProvider>
-          <Routes>
+    <PortalErrorBoundary>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <Routes>
             {/* Public Indexable SEO Pages */}
             <Route path="/" element={<HomePage />} />
             <Route path="/about" element={<AboutPage />} />
@@ -95,5 +136,6 @@ export function AppRoutes() {
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>
+    </PortalErrorBoundary>
   );
 }

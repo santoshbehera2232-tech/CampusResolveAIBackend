@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { getSupabaseClient } from '../lib/supabase.js';
 import { apiRequest } from '../lib/api.js';
 import { getRuntimeConfig, isSupabaseClientConfigured, setRuntimeSupabaseFallback } from '../lib/config.js';
+import { fetchOwnProfileDirect } from '../lib/supabaseData.js';
 
 const AuthContext = createContext({
   user: null,
@@ -46,21 +47,38 @@ export function AuthProvider({ children }) {
     }
     try {
       const data = await apiRequest('/api/auth/me');
-      setProfile(data.profile);
-      setSchemaMissing(Boolean(data.schemaMissing));
-      return data.profile;
+      if (data?.profile) {
+        setProfile(data.profile);
+        setSchemaMissing(Boolean(data.schemaMissing));
+        return data.profile;
+      }
     } catch {
-      try {
-        const synced = await apiRequest('/api/auth/sync-profile', { method: 'POST' });
+      // Backend unreachable or static deployment; fall through to direct Supabase profile query
+    }
+
+    const sb = getSupabaseClient();
+    const direct = await fetchOwnProfileDirect(sb, sbUser.id);
+    if (direct.profile) {
+      setProfile(direct.profile);
+      setSchemaMissing(Boolean(direct.schemaMissing));
+      return direct.profile;
+    }
+
+    try {
+      const synced = await apiRequest('/api/auth/sync-profile', { method: 'POST' });
+      if (synced?.profile) {
         setProfile(synced.profile);
         setSchemaMissing(Boolean(synced.schemaMissing));
         return synced.profile;
-      } catch {
-        const fallback = buildFallbackProfile(sbUser);
-        setProfile(fallback);
-        return fallback;
       }
+    } catch {
+      // Fall through to metadata-based profile
     }
+
+    const fallback = buildFallbackProfile(sbUser);
+    setProfile(fallback);
+    setSchemaMissing(Boolean(direct.schemaMissing));
+    return fallback;
   }, []);
 
   useEffect(() => {
@@ -143,17 +161,36 @@ export function AuthProvider({ children }) {
     const sb = getSupabaseClient();
     if (!sb) throw new Error('Supabase Auth is not configured.');
 
-    await apiRequest('/api/auth/register', {
-      method: 'POST',
-      body: {
+    try {
+      await apiRequest('/api/auth/register', {
+        method: 'POST',
+        body: {
+          email,
+          password,
+          fullName,
+          rollNumber,
+          departmentOrHostel,
+          preferredLanguage: preferredLanguage || 'en'
+        }
+      });
+    } catch (regErr) {
+      if (!regErr?.isBackendUnavailable) throw regErr;
+      const { data: suData, error: suErr } = await sb.auth.signUp({
         email,
         password,
-        fullName,
-        rollNumber,
-        departmentOrHostel,
-        preferredLanguage: preferredLanguage || 'en'
-      }
-    });
+        options: {
+          data: {
+            full_name: fullName,
+            student_roll_number: rollNumber || null,
+            department_or_hostel: departmentOrHostel || null,
+            preferred_language: preferredLanguage || 'en'
+          }
+        }
+      });
+      if (suErr) throw suErr;
+      const prof = suData.user ? await loadProfile(suData.user) : null;
+      return { user: suData.user, session: suData.session, profile: prof };
+    }
 
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;

@@ -4,9 +4,17 @@ import { Bot, Lock, MessageSquarePlus, RefreshCw, Search, ShieldAlert, UserCheck
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
 import { getSupabaseClient } from '../../lib/supabase.js';
+import {
+  addAdminComplaintNoteDirect,
+  fetchAdminComplaintDetailDirect,
+  fetchAdminComplaintsDirect,
+  fetchDepartmentsDirect,
+  updateAdminComplaintDirect
+} from '../../lib/supabaseData.js';
 
 const STATUS_OPTIONS = [
   'OPEN', 'PENDING APPROVAL', 'UNDER INVESTIGATION', 'ASSIGNED',
@@ -15,6 +23,7 @@ const STATUS_OPTIONS = [
 const CATEGORIES = ['Electricity', 'Water', 'Wi-Fi', 'Computer', 'Projector', 'Cleanliness', 'Hostel', 'Infrastructure', 'Other'];
 
 export function AdminComplaintsPage() {
+  const { user } = useAuth();
   const { addToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusId = searchParams.get('focus');
@@ -54,12 +63,24 @@ export function AdminComplaintsPage() {
       if (filters.urgency !== 'ALL') qs.set('urgency', filters.urgency);
       if (filters.search.trim()) qs.set('search', filters.search.trim());
 
-      const [cRes, dRes] = await Promise.all([
-        apiRequest(`/api/admin/complaints?${qs.toString()}`),
-        apiRequest('/api/admin/departments')
-      ]);
-      setComplaints(cRes.complaints || []);
-      setDepartments(dRes.departments || []);
+      const { cRes, dRes } = await apiWithFallback(
+        async () => {
+          const [c, d] = await Promise.all([
+            apiRequest(`/api/admin/complaints?${qs.toString()}`),
+            apiRequest('/api/admin/departments')
+          ]);
+          return { cRes: c, dRes: d };
+        },
+        async (sb) => {
+          const [c, d] = await Promise.all([
+            fetchAdminComplaintsDirect(sb, filters),
+            fetchDepartmentsDirect(sb)
+          ]);
+          return { cRes: c, dRes: d };
+        }
+      );
+      setComplaints(cRes?.complaints || []);
+      setDepartments(dRes?.departments || []);
     } catch (err) {
       addToast(err.message || 'Failed to load complaints.', 'error');
     } finally {
@@ -69,7 +90,10 @@ export function AdminComplaintsPage() {
 
   const openInspector = useCallback(async (id) => {
     try {
-      const res = await apiRequest(`/api/admin/complaints/${id}`);
+      const res = await apiWithFallback(
+        () => apiRequest(`/api/admin/complaints/${id}`),
+        (sb) => fetchAdminComplaintDetailDirect(sb, id)
+      );
       setDetail(res);
       const c = res.complaint;
       setStatusForm({
@@ -135,10 +159,14 @@ export function AdminComplaintsPage() {
           preventive_measures: statusForm.preventive_measures
         };
       }
-      await apiRequest(`/api/admin/complaints/${detail.complaint.id}/status`, {
-        method: 'PATCH',
-        body
-      });
+      await apiWithFallback(
+        () =>
+          apiRequest(`/api/admin/complaints/${detail.complaint.id}/status`, {
+            method: 'PATCH',
+            body
+          }),
+        (sb) => updateAdminComplaintDirect(sb, detail.complaint.id, body)
+      );
       addToast(`Updated ${detail.complaint.ticket_number}.`, 'success');
       await Promise.all([loadList(), openInspector(detail.complaint.id)]);
     } catch (err) {
@@ -153,14 +181,19 @@ export function AdminComplaintsPage() {
     if (!detail?.complaint || !updateForm.note.trim()) return;
     setSaving(true);
     try {
-      await apiRequest(`/api/admin/complaints/${detail.complaint.id}/updates`, {
-        method: 'POST',
-        body: {
-          note: updateForm.note.trim(),
-          is_internal: updateForm.mode === 'internal',
-          request_info: updateForm.mode === 'info'
-        }
-      });
+      const payload = {
+        note: updateForm.note.trim(),
+        is_internal: updateForm.mode === 'internal',
+        request_info: updateForm.mode === 'info'
+      };
+      await apiWithFallback(
+        () =>
+          apiRequest(`/api/admin/complaints/${detail.complaint.id}/updates`, {
+            method: 'POST',
+            body: payload
+          }),
+        (sb) => addAdminComplaintNoteDirect(sb, user?.id, detail.complaint.id, payload)
+      );
       addToast(
         updateForm.mode === 'internal'
           ? 'Private internal admin note saved.'

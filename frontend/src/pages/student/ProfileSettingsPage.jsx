@@ -4,10 +4,11 @@ import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { updateOwnProfileDirect } from '../../lib/supabaseData.js';
 
 export function ProfileSettingsPage() {
-  const { profile, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const { addToast } = useToast();
   const [form, setForm] = useState({
     full_name: '',
@@ -36,7 +37,10 @@ export function ProfileSettingsPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      await apiRequest('/api/auth/profile', { method: 'PATCH', body: form });
+      await apiWithFallback(
+        () => apiRequest('/api/auth/profile', { method: 'PATCH', body: form }),
+        (sb) => updateOwnProfileDirect(sb, user?.id, form)
+      );
       await refreshProfile();
       addToast('Profile settings saved.', 'success');
     } catch (err) {

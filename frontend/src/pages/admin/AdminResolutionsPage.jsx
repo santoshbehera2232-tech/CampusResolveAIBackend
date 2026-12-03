@@ -5,7 +5,8 @@ import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge } from '../../components/StatusBadge.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { fetchAdminComplaintsDirect, updateAdminComplaintDirect } from '../../lib/supabaseData.js';
 
 export function AdminResolutionsPage() {
   const { addToast, confirmAction } = useToast();
@@ -15,11 +16,23 @@ export function AdminResolutionsPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [res1, res2] = await Promise.all([
-        apiRequest('/api/admin/complaints?status=RESOLVED'),
-        apiRequest('/api/admin/complaints?status=REOPENED')
-      ]);
-      setItems([...(res2.complaints || []), ...(res1.complaints || [])]);
+      const { res1, res2 } = await apiWithFallback(
+        async () => {
+          const [r1, r2] = await Promise.all([
+            apiRequest('/api/admin/complaints?status=RESOLVED'),
+            apiRequest('/api/admin/complaints?status=REOPENED')
+          ]);
+          return { res1: r1, res2: r2 };
+        },
+        async (sb) => {
+          const [r1, r2] = await Promise.all([
+            fetchAdminComplaintsDirect(sb, { status: 'RESOLVED' }),
+            fetchAdminComplaintsDirect(sb, { status: 'REOPENED' })
+          ]);
+          return { res1: r1, res2: r2 };
+        }
+      );
+      setItems([...(res2?.complaints || []), ...(res1?.complaints || [])]);
     } catch (err) {
       addToast(err.message || 'Failed to load resolutions.', 'error');
     } finally {
@@ -39,10 +52,14 @@ export function AdminResolutionsPage() {
     });
     if (!ok) return;
     try {
-      await apiRequest(`/api/admin/complaints/${c.id}/status`, {
-        method: 'PATCH',
-        body: { status: 'REOPENED', reason: 'Reopened by administrator during resolution review.' }
-      });
+      await apiWithFallback(
+        () =>
+          apiRequest(`/api/admin/complaints/${c.id}/status`, {
+            method: 'PATCH',
+            body: { status: 'REOPENED', reason: 'Reopened by administrator during resolution review.' }
+          }),
+        (sb) => updateAdminComplaintDirect(sb, c.id, { status: 'REOPENED' })
+      );
       addToast(`${c.ticket_number} reopened.`, 'success');
       loadData();
     } catch (err) {

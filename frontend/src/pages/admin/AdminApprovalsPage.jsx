@@ -3,10 +3,17 @@ import { Check, Edit3, X } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import {
+  decideAdminApprovalDirect,
+  fetchAdminApprovalsDirect,
+  fetchDepartmentsDirect
+} from '../../lib/supabaseData.js';
 
 export function AdminApprovalsPage() {
+  const { user } = useAuth();
   const { addToast, confirmAction } = useToast();
   const [approvals, setApprovals] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -18,12 +25,24 @@ export function AdminApprovalsPage() {
   const loadApprovals = useCallback(async () => {
     setLoading(true);
     try {
-      const [arRes, deptRes] = await Promise.all([
-        apiRequest(`/api/admin/approvals?status=${filter}`),
-        apiRequest('/api/admin/departments')
-      ]);
-      setApprovals(arRes.approvals || []);
-      setDepartments(deptRes.departments || []);
+      const { arRes, deptRes } = await apiWithFallback(
+        async () => {
+          const [a, d] = await Promise.all([
+            apiRequest(`/api/admin/approvals?status=${filter}`),
+            apiRequest('/api/admin/departments')
+          ]);
+          return { arRes: a, deptRes: d };
+        },
+        async (sb) => {
+          const [a, d] = await Promise.all([
+            fetchAdminApprovalsDirect(sb, filter),
+            fetchDepartmentsDirect(sb)
+          ]);
+          return { arRes: a, deptRes: d };
+        }
+      );
+      setApprovals(arRes?.approvals || []);
+      setDepartments(deptRes?.departments || []);
     } catch (err) {
       addToast(err.message || 'Failed to load approvals.', 'error');
     } finally {
@@ -37,11 +56,15 @@ export function AdminApprovalsPage() {
 
   const submitDecision = async (approvalId, decision, extra = {}) => {
     try {
-      await apiRequest(`/api/admin/approvals/${approvalId}/decide`, {
-        method: 'POST',
-        body: { decision, ...extra }
-      });
-      addToast(`Proposal ${decision.toLowerCase()} — Google ADK workflow resumed.`, 'success');
+      await apiWithFallback(
+        () =>
+          apiRequest(`/api/admin/approvals/${approvalId}/decide`, {
+            method: 'POST',
+            body: { decision, ...extra }
+          }),
+        (sb) => decideAdminApprovalDirect(sb, user?.id, approvalId, { decision, ...extra })
+      );
+      addToast(`Proposal ${decision.toLowerCase()} updated.`, 'success');
       loadApprovals();
     } catch (err) {
       addToast(err.message || 'Decision failed.', 'error');

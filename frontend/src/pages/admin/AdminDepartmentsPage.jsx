@@ -3,7 +3,12 @@ import { Plus } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import {
+  createDepartmentDirect,
+  fetchDepartmentsDirect,
+  updateDepartmentDirect
+} from '../../lib/supabaseData.js';
 
 export function AdminDepartmentsPage() {
   const { addToast } = useToast();
@@ -13,8 +18,11 @@ export function AdminDepartmentsPage() {
 
   const loadDepts = useCallback(async () => {
     try {
-      const res = await apiRequest('/api/admin/departments');
-      setDepartments(res.departments || []);
+      const res = await apiWithFallback(
+        () => apiRequest('/api/admin/departments'),
+        (sb) => fetchDepartmentsDirect(sb)
+      );
+      setDepartments(res?.departments || []);
     } catch (err) {
       addToast(err.message || 'Failed to load departments.', 'error');
     }
@@ -26,10 +34,14 @@ export function AdminDepartmentsPage() {
 
   const toggleAvailability = async (dept) => {
     try {
-      await apiRequest(`/api/admin/departments/${dept.id}`, {
-        method: 'PATCH',
-        body: { is_available: !dept.is_available }
-      });
+      await apiWithFallback(
+        () =>
+          apiRequest(`/api/admin/departments/${dept.id}`, {
+            method: 'PATCH',
+            body: { is_available: !dept.is_available }
+          }),
+        (sb) => updateDepartmentDirect(sb, dept.id, { is_available: !dept.is_available })
+      );
       addToast(`${dept.name} marked ${!dept.is_available ? 'available' : 'unavailable'}.`, 'success');
       loadDepts();
     } catch (err) {
@@ -39,15 +51,20 @@ export function AdminDepartmentsPage() {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    const payload = {
+      ...newDept,
+      sla_hours: Number(newDept.sla_hours),
+      max_concurrent_tickets: Number(newDept.max_concurrent_tickets)
+    };
     try {
-      await apiRequest('/api/admin/departments', {
-        method: 'POST',
-        body: {
-          ...newDept,
-          sla_hours: Number(newDept.sla_hours),
-          max_concurrent_tickets: Number(newDept.max_concurrent_tickets)
-        }
-      });
+      await apiWithFallback(
+        () =>
+          apiRequest('/api/admin/departments', {
+            method: 'POST',
+            body: payload
+          }),
+        (sb) => createDepartmentDirect(sb, payload)
+      );
       addToast('Department created.', 'success');
       setShowAdd(false);
       setNewDept({ code: '', name: '', contact_email: '', sla_hours: 24, max_concurrent_tickets: 25 });

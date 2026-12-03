@@ -2,15 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
-import { apiRequest } from '../../lib/api.js';
+import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { fetchAdminReportsDirect } from '../../lib/supabaseData.js';
 
 export function AdminReportsPage() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    apiRequest('/api/admin/reports')
-      .then(setReport)
+    apiWithFallback(
+      () => apiRequest('/api/admin/reports'),
+      (sb) => fetchAdminReportsDirect(sb)
+    )
+      .then((res) => setReport(res || null))
+      .catch(() => setReport(null))
       .finally(() => setLoading(false));
   }, []);
 
