@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { CheckCircle2, ChevronRight, Menu, Moon, Sun, X } from 'lucide-react';
+import { ChevronRight, Menu, Moon, Sun, X } from 'lucide-react';
+import { BrandLogo } from './BrandLogo.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -25,11 +26,8 @@ export function PublicLayout({ children, breadcrumbs = [] }) {
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <Link to="/" className="flex items-center gap-2.5 font-bold text-lg tracking-tight text-slate-900 dark:text-white shrink-0">
-            <span className="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center shadow-sm">
-              <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
-            </span>
-            <span>CampusResolve <span className="text-brand-600 dark:text-brand-400">AI</span></span>
+          <Link to="/" className="shrink-0">
+            <BrandLogo size="md" />
           </Link>
 
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
@@ -160,11 +158,8 @@ export function PublicLayout({ children, breadcrumbs = [] }) {
       <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="md:col-span-1">
-            <Link to="/" className="flex items-center gap-2 font-bold text-base text-slate-900 dark:text-white">
-              <span className="w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center">
-                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-              </span>
-              CampusResolve AI
+            <Link to="/" className="inline-flex">
+              <BrandLogo size="sm" />
             </Link>
             <p className="mt-3 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
               Intelligent campus complaint resolution powered by Google ADK graph workflows, human-in-the-loop governance, Supabase RLS, and Brevo transactional alerts.

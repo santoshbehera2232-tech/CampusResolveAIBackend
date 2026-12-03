@@ -1,5 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#2942F0"/>
-  <path d="M18 33.5L27.5 43L46 22" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="46" cy="22" r="4" fill="#38BDF8"/>
+  <defs>
+    <linearGradient id="cr-grad" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2942F0"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="cr-spark" x1="38" y1="10" x2="54" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A5F3FC"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#cr-grad)"/>
+  <path d="M32 13L48 19.5V31C48 41.2 41.1 48.6 32 52C22.9 48.6 16 41.2 16 31V19.5L32 13Z" fill="white" fill-opacity="0.14" stroke="white" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M23.5 32.5L29.5 38.5L41.5 25.5" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48 12L49.7 16.3L54 18L49.7 19.7L48 24L46.3 19.7L42 18L46.3 16.3L48 12Z" fill="url(#cr-spark)"/>
 </svg>

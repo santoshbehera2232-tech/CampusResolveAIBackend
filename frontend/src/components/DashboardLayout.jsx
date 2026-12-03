@@ -5,7 +5,6 @@ import {
   BarChart3,
   Bell,
   Building2,
-  CheckCircle2,
   ClipboardCheck,
   FileCheck2,
   FilePlus2,
@@ -23,6 +22,7 @@ import {
   Workflow,
   X
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import { apiRequest, apiWithFallback } from '../lib/api.js';
@@ -143,11 +143,8 @@ export function DashboardLayout({ children, title }) {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="h-16 px-5 flex items-center gap-2.5 border-b border-slate-200 dark:border-slate-800">
-          <Link to="/" className="flex items-center gap-2 font-bold text-base text-slate-900 dark:text-white">
-            <span className="w-7 h-7 rounded-lg bg-brand-600 text-white flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4" />
-            </span>
-            CampusResolve AI
+          <Link to="/">
+            <BrandLogo size="sm" />
           </Link>
         </div>
 
@@ -212,7 +209,7 @@ export function DashboardLayout({ children, title }) {
           <div className="relative w-72 max-w-full bg-white dark:bg-slate-900 p-5 flex flex-col justify-between z-10 overflow-y-auto">
             <div>
               <div className="flex items-center justify-between mb-6">
-                <span className="font-bold text-base">CampusResolve AI</span>
+                <BrandLogo size="sm" />
                 <button type="button" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar">
                   <X className="w-5 h-5" />
                 </button>
