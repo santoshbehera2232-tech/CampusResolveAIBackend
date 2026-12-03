@@ -10,6 +10,7 @@ import { generalApiLimiter } from './middleware/rateLimit.js';
 import authRoutes from './routes/auth.js';
 import complaintRoutes from './routes/complaints.js';
 import adminRoutes from './routes/admin.js';
+import aiRoutes from './routes/ai.js';
 import notificationRoutes from './routes/notifications.js';
 import seoRoutes, { LEGACY_REDIRECTS_301, PUBLIC_ROUTES } from './routes/seo.js';
 import { processDueNotificationRetries } from './services/brevo/commandService.js';
@@ -82,6 +83,7 @@ export async function createServer() {
   app.use('/api', generalApiLimiter);
   app.use('/api/complaints', complaintRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/ai', aiRoutes);
   app.use('/api/notifications', notificationRoutes);
 
   // Explicit 404 for unknown API paths

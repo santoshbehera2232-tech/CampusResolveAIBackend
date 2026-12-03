@@ -10,22 +10,29 @@ export function AdminNotificationsPage() {
   const { addToast, confirmAction } = useToast();
   const [notifications, setNotifications] = useState([]);
   const [selected, setSelected] = useState([]);
+  const [channelFilter, setChannelFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
 
   const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
+      const qs = channelFilter !== 'ALL' ? `?channel=${channelFilter}` : '';
       const res = await apiWithFallback(
-        () => apiRequest('/api/admin/notifications'),
+        () => apiRequest(`/api/admin/notifications${qs}`),
         (sb) => fetchAdminNotificationsDirect(sb)
       );
-      setNotifications(res?.notifications || []);
+      const list = res?.notifications || [];
+      setNotifications(
+        channelFilter === 'ALL'
+          ? list
+          : list.filter((n) => (n.channel || 'email') === channelFilter)
+      );
     } catch (err) {
       addToast(err.message || 'Failed to load notifications.', 'error');
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, channelFilter]);
 
   useEffect(() => {
     loadNotifications();
@@ -67,11 +74,26 @@ export function AdminNotificationsPage() {
   };
 
   return (
-    <DashboardLayout title="Brevo Transactional Notification Console">
-      <SeoHead title="Notification Console — CampusResolve AI" description="Inspect Brevo delivery status." canonicalPath="/admin/notifications" noindex />
+    <DashboardLayout title="Notification History (Email, SMS & In-App)">
+      <SeoHead title="Notification History — CampusResolve AI" description="Inspect Email, SMS, and In-App notification delivery logs." canonicalPath="/admin/notifications" noindex />
 
       <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
-        <p className="text-sm text-slate-500">Command audit log, Brevo API/SMTP message IDs, webhook states, and retry controls.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {['ALL', 'email', 'sms', 'in_app'].map((ch) => (
+            <button
+              key={ch}
+              type="button"
+              onClick={() => setChannelFilter(ch)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
+                channelFilter === ch
+                  ? 'bg-brand-600 text-white border-brand-600'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {ch === 'ALL' ? 'All Channels' : ch === 'in_app' ? 'In-App' : ch.toUpperCase()}
+            </button>
+          ))}
+        </div>
         <div className="flex gap-2">
           {selected.length > 0 && (
             <button
@@ -94,11 +116,11 @@ export function AdminNotificationsPage() {
             <thead className="bg-slate-50 dark:bg-slate-950/60 uppercase text-slate-500">
               <tr>
                 <th className="px-3 py-3">Sel</th>
-                <th className="px-4 py-3">Command &amp; Ticket</th>
-                <th className="px-4 py-3">Recipient</th>
+                <th className="px-4 py-3">Channel &amp; Event</th>
+                <th className="px-4 py-3">Recipient (Email / Phone)</th>
                 <th className="px-4 py-3">Provider</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Message ID / Error</th>
+                <th className="px-4 py-3">Message / ID / Error</th>
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
@@ -122,14 +144,20 @@ export function AdminNotificationsPage() {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-semibold">{n.command_name}</p>
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-bold uppercase text-[10px]">{n.channel || 'email'}</span>
+                          <span className="font-semibold">{n.event_type || n.command_name}</span>
+                        </div>
                         <p className="font-mono text-brand-600">{n.complaint?.ticket_number || '—'}</p>
                       </td>
-                      <td className="px-4 py-3">{n.recipient_email}</td>
+                      <td className="px-4 py-3">
+                        <p>{n.recipient_phone || n.recipient_email}</p>
+                        {n.sent_at && <p className="text-[10px] text-slate-400">Sent: {new Date(n.sent_at).toLocaleString()}</p>}
+                      </td>
                       <td className="px-4 py-3 font-mono">{n.provider}</td>
-                      <td className="px-4 py-3 font-semibold">{n.status} ({n.attempt_count})</td>
-                      <td className="px-4 py-3 max-w-xs truncate font-mono text-[11px]">
-                        {n.last_error || n.provider_message_id || '—'}
+                      <td className="px-4 py-3 font-semibold">{n.status} ({n.attempt_count || 0})</td>
+                      <td className="px-4 py-3 max-w-xs truncate font-mono text-[11px]" title={n.message || n.error_message || n.last_error || ''}>
+                        {n.error_message || n.last_error || n.provider_message_id || n.message || '—'}
                       </td>
                       <td className="px-4 py-3">
                         {retryable && (

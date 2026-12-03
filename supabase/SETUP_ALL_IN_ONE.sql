@@ -828,3 +828,110 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   RAISE NOTICE 'Realtime publication update skipped: %', SQLERRM;
 END $$;
+
+-- =========================================================
+-- PART 5: Migration 005 — Automation & AI Intelligence Upgrade
+-- =========================================================
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS sms_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS staff_title TEXT,
+  ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+
+ALTER TABLE public.complaints
+  ADD COLUMN IF NOT EXISTS after_image_path TEXT,
+  ADD COLUMN IF NOT EXISTS after_image_uploaded_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS after_image_uploaded_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS ai_image_analysis JSONB,
+  ADD COLUMN IF NOT EXISTS before_after_verification JSONB,
+  ADD COLUMN IF NOT EXISTS ai_recommendations JSONB;
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_provider_check;
+ALTER TABLE public.notifications
+  ADD CONSTRAINT notifications_provider_check
+  CHECK (provider IN ('brevo_api', 'brevo_smtp', 'brevo_sms', 'twilio_sms', 'in_app'));
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_channel_check;
+ALTER TABLE public.notifications
+  ADD CONSTRAINT notifications_channel_check
+  CHECK (channel IN ('email', 'sms', 'in_app'));
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_status_check;
+ALTER TABLE public.notifications
+  ADD CONSTRAINT notifications_status_check
+  CHECK (
+    status IN (
+      'QUEUED', 'SENT', 'DELIVERED', 'DEFERRED', 'BOUNCED', 'BLOCKED',
+      'FAILED', 'DEAD_LETTER', 'UNREAD', 'READ', 'SKIPPED_NO_CREDENTIALS'
+    )
+  );
+
+ALTER TABLE public.notifications
+  ADD COLUMN IF NOT EXISTS event_type TEXT,
+  ADD COLUMN IF NOT EXISTS recipient_phone TEXT,
+  ADD COLUMN IF NOT EXISTS error_message TEXT;
+
+CREATE TABLE IF NOT EXISTS public.ai_image_analyses (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  complaint_id UUID REFERENCES public.complaints(id) ON DELETE SET NULL,
+  image_path TEXT NOT NULL,
+  user_description TEXT,
+  campus_location TEXT,
+  selected_category TEXT,
+  model_used TEXT NOT NULL,
+  validation_status TEXT NOT NULL CHECK (
+    validation_status IN ('Valid Issue Evidence', 'Needs Manual Verification', 'Unclear Image', 'Irrelevant Image')
+  ),
+  severity TEXT CHECK (severity IN ('Low', 'Medium', 'High', 'Critical')),
+  priority TEXT CHECK (priority IN ('Low', 'Medium', 'High', 'Urgent')),
+  recommended_department TEXT,
+  analysis_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.workflow_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complaint_id UUID NOT NULL REFERENCES public.complaints(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  previous_status TEXT,
+  new_status TEXT NOT NULL,
+  actor_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  actor_role TEXT NOT NULL DEFAULT 'system',
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  processed BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_recommendations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  complaint_id UUID REFERENCES public.complaints(id) ON DELETE CASCADE,
+  recommendation_type TEXT NOT NULL CHECK (
+    recommendation_type IN ('SIMILAR_CLUSTER', 'HOTSPOT_ALERT', 'DEPARTMENT_ROUTING', 'PRIORITY_ESCALATION', 'PREVENTIVE_MAINTENANCE')
+  ),
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  recommended_department_id UUID REFERENCES public.departments(id) ON DELETE SET NULL,
+  recommended_priority TEXT CHECK (recommended_priority IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
+  hotspot_location TEXT,
+  related_complaint_ids UUID[] NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'DISMISSED')),
+  reviewed_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  reviewed_at TIMESTAMPTZ,
+  decision_note TEXT,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.ai_image_analyses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workflow_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_recommendations ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('resolution-images', 'resolution-images', FALSE, 5242880, ARRAY['image/jpeg', 'image/png', 'image/webp'])
+ON CONFLICT (id) DO NOTHING;
+
+NOTIFY pgrst, 'reload schema';

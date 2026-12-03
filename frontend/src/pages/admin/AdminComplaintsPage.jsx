@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Bot, Lock, MessageSquarePlus, RefreshCw, Search, ShieldAlert, UserCheck, X } from 'lucide-react';
+import { Bot, CheckCircle2, ImagePlus, Lock, MessageSquarePlus, RefreshCw, Search, ShieldAlert, Sparkles, UserCheck, X } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
+import { BeforeAfterComparison } from '../../components/BeforeAfterComparison.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -54,6 +55,11 @@ export function AdminComplaintsPage() {
   });
   const [updateForm, setUpdateForm] = useState({ note: '', mode: 'public' });
   const [saving, setSaving] = useState(false);
+  const [afterFile, setAfterFile] = useState(null);
+  const [afterDesc, setAfterDesc] = useState('');
+  const [markResolvedOnVerify, setMarkResolvedOnVerify] = useState(false);
+  const [verifyingAfter, setVerifyingAfter] = useState(false);
+  const [draftingReport, setDraftingReport] = useState(false);
 
   const loadList = useCallback(async () => {
     try {
@@ -208,6 +214,65 @@ export function AdminComplaintsPage() {
       addToast(err.message || 'Failed to post update.', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUploadAfterAndVerify = async (e) => {
+    e.preventDefault();
+    if (!detail?.complaint || !afterFile) {
+      addToast('Select a completion (After) photograph first.', 'error');
+      return;
+    }
+    setVerifyingAfter(true);
+    try {
+      const fd = new FormData();
+      fd.append('after_image', afterFile);
+      fd.append('resolution_description', afterDesc.trim());
+      fd.append('mark_resolved', markResolvedOnVerify ? 'true' : 'false');
+      const res = await apiRequest(`/api/ai/admin/complaints/${detail.complaint.id}/resolution-verify`, {
+        method: 'POST',
+        body: fd,
+        isFormData: true
+      });
+      addToast(
+        res.verification
+          ? `After-image uploaded. AI Check: ${res.verification.outcome}`
+          : 'After-image uploaded successfully.',
+        'success'
+      );
+      setAfterFile(null);
+      setAfterDesc('');
+      setMarkResolvedOnVerify(false);
+      await Promise.all([loadList(), openInspector(detail.complaint.id)]);
+    } catch (err) {
+      addToast(err.message || 'After-image verification failed.', 'error');
+    } finally {
+      setVerifyingAfter(false);
+    }
+  };
+
+  const handleDraftResolutionReport = async () => {
+    if (!detail?.complaint) return;
+    setDraftingReport(true);
+    try {
+      const res = await apiRequest(`/api/ai/admin/complaints/${detail.complaint.id}/resolution-report`, {
+        method: 'POST',
+        body: { resolution_notes: statusForm.resolution_notes || afterDesc }
+      });
+      if (res?.draft) {
+        setStatusForm((prev) => ({
+          ...prev,
+          root_cause: res.draft.root_cause || prev.root_cause,
+          actions_taken: res.draft.actions_taken || prev.actions_taken,
+          preventive_measures: res.draft.preventive_measures || prev.preventive_measures,
+          resolution_notes: res.draft.resolution_summary || prev.resolution_notes
+        }));
+        addToast('Gemini drafted the resolution report below for your review.', 'success');
+      }
+    } catch (err) {
+      addToast(err.message || 'Unable to generate AI resolution report.', 'error');
+    } finally {
+      setDraftingReport(false);
     }
   };
 
@@ -383,7 +448,69 @@ export function AdminComplaintsPage() {
                     <strong>Priority Assessment:</strong> {detail.complaint.ai_priority_assessment.recommended_priority} ({detail.complaint.ai_priority_assessment.justification})
                   </p>
                 )}
+                {detail.complaint.ai_image_analysis && (
+                  <div className="mt-2 p-3 rounded-lg bg-brand-50/70 dark:bg-brand-950/30 border border-brand-200 dark:border-brand-800 space-y-1 text-xs">
+                    <p className="font-bold text-brand-700 dark:text-brand-300">
+                      AI Recommendation &amp; Vision Check ({detail.complaint.ai_image_analysis.validation_status})
+                    </p>
+                    <p><strong>Suggested Dept:</strong> {detail.complaint.ai_image_analysis.recommended_department}</p>
+                    <p>{detail.complaint.ai_image_analysis.ai_observation}</p>
+                  </div>
+                )}
               </div>
+            </div>
+
+            {/* Before & After Comparison + Staff Completion Upload & Gemini Visual Verification */}
+            <div className="space-y-4">
+              <BeforeAfterComparison
+                beforeUrl={detail.signedImageUrl}
+                afterUrl={detail.signedAfterImageUrl}
+                resolutionDate={detail.complaint.resolved_at || detail.complaint.after_image_uploaded_at}
+                resolutionDescription={detail.complaint.resolution_notes || detail.complaint.resolution_report?.actions_taken}
+                departmentName={detail.complaint.department?.name}
+                verification={detail.complaint.before_after_verification}
+                suggestedOutcomeNote={detail.complaint.ai_image_analysis?.suggested_outcome_note}
+              />
+
+              <form onSubmit={handleUploadAfterAndVerify} className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                  <ImagePlus className="w-4 h-4" /> Upload Completion Photo (After) &amp; Run Gemini Resolution Verification
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => setAfterFile(e.target.files?.[0] || null)}
+                    className="text-xs file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white file:font-semibold"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Completion summary (e.g., Replaced broken valve)"
+                    value={afterDesc}
+                    onChange={(e) => setAfterDesc(e.target.value)}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={markResolvedOnVerify}
+                      onChange={(e) => setMarkResolvedOnVerify(e.target.checked)}
+                      className="rounded text-emerald-600"
+                    />
+                    <span>Admin Authorization: Mark complaint <strong>RESOLVED</strong> immediately &amp; trigger Email/SMS</span>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={verifyingAfter || !afterFile}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {verifyingAfter ? 'Uploading & Verifying...' : 'Upload After-Image & Verify'}
+                  </button>
+                </div>
+              </form>
             </div>
 
             {/* Admin Actions: Status, Priority, Department, Staff, Resolution Report */}
@@ -450,7 +577,17 @@ export function AdminComplaintsPage() {
 
               {/* Resolution Report Fields */}
               <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-                <p className="text-xs font-semibold text-slate-500">Final Resolution Report (for RESOLVED status)</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-slate-500">Final Resolution Report (for RESOLVED status)</p>
+                  <button
+                    type="button"
+                    disabled={draftingReport}
+                    onClick={handleDraftResolutionReport}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold border border-indigo-200 dark:border-indigo-800"
+                  >
+                    <Sparkles className="w-3 h-3" /> {draftingReport ? 'Drafting...' : 'Draft Resolution Report with Gemini AI'}
+                  </button>
+                </div>
                 <input
                   type="text"
                   placeholder="Root Cause"

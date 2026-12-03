@@ -29,12 +29,18 @@ import { StudentDashboardPage } from './pages/student/StudentDashboardPage.jsx';
 import { SubmitComplaintPage } from './pages/student/SubmitComplaintPage.jsx';
 import { ComplaintDetailPage } from './pages/student/ComplaintDetailPage.jsx';
 import { ProfileSettingsPage } from './pages/student/ProfileSettingsPage.jsx';
+import { CampusAIPage } from './pages/student/CampusAIPage.jsx';
+import { StudentNotificationsPage } from './pages/student/StudentNotificationsPage.jsx';
 
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage.jsx';
 import { AdminComplaintsPage } from './pages/admin/AdminComplaintsPage.jsx';
 import { AdminApprovalsPage } from './pages/admin/AdminApprovalsPage.jsx';
 import { AdminResolutionsPage } from './pages/admin/AdminResolutionsPage.jsx';
 import { AdminDepartmentsPage } from './pages/admin/AdminDepartmentsPage.jsx';
+import { AdminStaffPage } from './pages/admin/AdminStaffPage.jsx';
+import { AdminAICommandPage } from './pages/admin/AdminAICommandPage.jsx';
+import { AdminRecommendationsPage } from './pages/admin/AdminRecommendationsPage.jsx';
+import { AdminWorkflowsPage } from './pages/admin/AdminWorkflowsPage.jsx';
 import { AdminLogsPage } from './pages/admin/AdminLogsPage.jsx';
 import { AdminNotificationsPage } from './pages/admin/AdminNotificationsPage.jsx';
 import { AdminReportsPage } from './pages/admin/AdminReportsPage.jsx';
@@ -113,7 +119,10 @@ export function AppRoutes() {
 
             {/* Protected Student Portal (Students Only — Admins redirected to /admin) */}
             <Route path="/student" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><StudentDashboardPage /></ProtectedRoute>} />
+            <Route path="/student/complaints" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><StudentDashboardPage /></ProtectedRoute>} />
             <Route path="/student/submit" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><SubmitComplaintPage /></ProtectedRoute>} />
+            <Route path="/student/campus-ai" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><CampusAIPage /></ProtectedRoute>} />
+            <Route path="/student/notifications" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><StudentNotificationsPage /></ProtectedRoute>} />
             <Route path="/student/complaints/:id" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><ComplaintDetailPage /></ProtectedRoute>} />
             <Route path="/student/profile" element={<ProtectedRoute allowedRoles={STUDENT_ROLES}><ProfileSettingsPage /></ProtectedRoute>} />
 
@@ -124,6 +133,10 @@ export function AppRoutes() {
             <Route path="/admin/approvals" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminApprovalsPage /></ProtectedRoute>} />
             <Route path="/admin/resolutions" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminResolutionsPage /></ProtectedRoute>} />
             <Route path="/admin/departments" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminDepartmentsPage /></ProtectedRoute>} />
+            <Route path="/admin/staff" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminStaffPage /></ProtectedRoute>} />
+            <Route path="/admin/ai-command" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminAICommandPage /></ProtectedRoute>} />
+            <Route path="/admin/ai-recommendations" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminRecommendationsPage /></ProtectedRoute>} />
+            <Route path="/admin/workflows" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminWorkflowsPage /></ProtectedRoute>} />
             <Route path="/admin/logs" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminLogsPage /></ProtectedRoute>} />
             <Route path="/admin/notifications" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminNotificationsPage /></ProtectedRoute>} />
             <Route path="/admin/reports" element={<ProtectedRoute allowedRoles={ADMIN_ROLES} loginPath="/admin/login"><AdminReportsPage /></ProtectedRoute>} />

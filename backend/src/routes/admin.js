@@ -4,6 +4,7 @@ import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { dispatchNotificationCommand, retryNotificationById } from '../services/brevo/commandService.js';
 import { resumeAdkComplaintWorkflow } from '../services/adkClient.js';
+import { handleComplaintStatusTransition } from '../services/workflowAutomation.js';
 
 const router = express.Router();
 
@@ -229,9 +230,21 @@ router.get('/complaints/:id', async (req, res, next) => {
     }
 
     let signedImageUrl = null;
+    let signedAfterImageUrl = null;
     if (complaint.image_path) {
       const { data: signed } = await admin.storage.from('complaint-images').createSignedUrl(complaint.image_path, 3600);
       signedImageUrl = signed?.signedUrl || null;
+    }
+    const afterPath = complaint.after_image_path || complaint.resolution_report?.after_image_path || null;
+    if (afterPath) {
+      const { data: signedAfter } = await admin.storage.from('resolution-images').createSignedUrl(afterPath, 3600);
+      signedAfterImageUrl = signedAfter?.signedUrl || null;
+    }
+    if (!complaint.before_after_verification && complaint.resolution_report?.before_after_verification) {
+      complaint.before_after_verification = complaint.resolution_report.before_after_verification;
+    }
+    if (!complaint.ai_image_analysis && complaint.ai_understanding?.vision_analysis) {
+      complaint.ai_image_analysis = complaint.ai_understanding.vision_analysis;
     }
 
     return res.json({
@@ -239,7 +252,8 @@ router.get('/complaints/:id', async (req, res, next) => {
       history: history || [],
       agentLogs: logs || [],
       approval: approval || null,
-      signedImageUrl
+      signedImageUrl,
+      signedAfterImageUrl
     });
   } catch (err) {
     return next(err);
@@ -497,41 +511,24 @@ router.patch('/complaints/:id/status', async (req, res, next) => {
       }).catch((e) => console.error('[Brevo] department_changed error:', e.message));
     }
 
-    if (nextStatus === 'RESOLVED' && existing.status !== 'RESOLVED') {
-      dispatchNotificationCommand({
-        commandName: 'notify.complaint_resolved',
-        payload: { complaint_id: complaintId, resolution_notes: parsed.resolution_notes || parsed.resolution_report?.actions_taken },
-        callerRole: 'admin',
-        callerId: req.user.id,
-        idempotencyKey: `notify.complaint_resolved:${complaintId}:${existing.reopened_count || 0}`
-      }).catch((e) => console.error('[Brevo] complaint_resolved error:', e.message));
-    } else if (nextStatus === 'REOPENED' && existing.status !== 'REOPENED') {
-      dispatchNotificationCommand({
-        commandName: 'notify.complaint_reopened',
-        payload: { complaint_id: complaintId, note: parsed.reason },
-        callerRole: 'admin',
-        callerId: req.user.id,
-        idempotencyKey: `notify.complaint_reopened:admin:${complaintId}:${Date.now()}`
-      }).catch((e) => console.error('[Brevo] complaint_reopened error:', e.message));
-    } else if (nextStatus === 'REJECTED' && existing.status !== 'REJECTED') {
-      dispatchNotificationCommand({
-        commandName: 'notify.assignment_rejected',
-        payload: { complaint_id: complaintId, reason: parsed.reason || 'Rejected by administrator.' },
-        callerRole: 'admin',
-        callerId: req.user.id,
-        idempotencyKey: `notify.assignment_rejected:admin:${complaintId}:${Date.now()}`
-      }).catch((e) => console.error('[Brevo] assignment_rejected error:', e.message));
-    } else if (nextStatus !== existing.status) {
-      dispatchNotificationCommand({
-        commandName: 'notify.status_changed',
-        payload: { complaint_id: complaintId, new_status: nextStatus },
-        callerRole: 'admin',
-        callerId: req.user.id,
-        idempotencyKey: `notify.status_changed:${complaintId}:${nextStatus}:${Date.now()}`
-      }).catch((e) => console.error('[Brevo] status_changed error:', e.message));
+    // Event-Driven Automated Notification Workflow (Email + SMS + In-App + Audit)
+    let workflowResult = null;
+    if (nextStatus !== existing.status) {
+      workflowResult = await handleComplaintStatusTransition({
+        complaintId,
+        previousStatus: existing.status,
+        nextStatus,
+        actorId: req.user.id,
+        actorRole: req.profile.role,
+        resolutionSummary: parsed.resolution_notes || parsed.resolution_report?.actions_taken || '',
+        reason: parsed.reason || ''
+      }).catch((e) => {
+        console.error('[WorkflowAutomation] status transition error:', e.message);
+        return { error: e.message };
+      });
     }
 
-    return res.json({ complaint: updated });
+    return res.json({ complaint: updated, workflowAutomation: workflowResult });
   } catch (err) {
     if (err instanceof z.ZodError) {
       return res.status(400).json({ error: err.errors[0]?.message || 'Invalid status update payload.' });
@@ -731,15 +728,115 @@ router.get('/agent-logs', async (req, res, next) => {
   }
 });
 
+// Admin Staff Management
+router.get('/staff', async (req, res, next) => {
+  try {
+    const admin = getSupabaseAdmin();
+    let { data, error } = await admin
+      .from('profiles')
+      .select('id, email, full_name, role, phone, department_or_hostel, department_id, staff_title, is_active, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error && (error.code === '42703' || String(error.message).includes('does not exist'))) {
+      const fallback = await admin
+        .from('profiles')
+        .select('id, email, full_name, role, phone, department_or_hostel, created_at')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      data = fallback.data;
+      error = fallback.error;
+    }
+    if (error) throw error;
+    return res.json({ users: data || [] });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+const staffUpdateSchema = z.object({
+  role: z.enum(['student', 'admin', 'super_admin']).optional(),
+  department_id: z.string().uuid().nullable().optional(),
+  staff_title: z.string().trim().max(120).nullable().optional(),
+  phone: z.string().trim().max(24).nullable().optional(),
+  is_active: z.boolean().optional()
+});
+
+router.patch('/staff/:id', async (req, res, next) => {
+  try {
+    const targetId = req.params.id;
+    if (!z.string().uuid().safeParse(targetId).success) {
+      return res.status(400).json({ error: 'Invalid profile ID.' });
+    }
+    const parsed = staffUpdateSchema.parse(req.body);
+    if (targetId === req.user.id && parsed.role && parsed.role === 'student') {
+      return res.status(400).json({ error: 'You cannot demote your own active admin session.' });
+    }
+    const admin = getSupabaseAdmin();
+    const { data, error } = await admin
+      .from('profiles')
+      .update(parsed)
+      .eq('id', targetId)
+      .select('id, email, full_name, role, phone, department_or_hostel, department_id, staff_title, is_active')
+      .single();
+    if (error) throw error;
+    return res.json({ user: data });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return res.status(400).json({ error: err.errors[0]?.message || 'Invalid staff update payload.' });
+    }
+    return next(err);
+  }
+});
+
+// Workflow Automation Events & Jobs Console
+router.get('/workflows', async (req, res, next) => {
+  try {
+    const admin = getSupabaseAdmin();
+    const [{ data: events, error: eErr }, { data: jobs, error: jErr }] = await Promise.all([
+      admin
+        .from('workflow_events')
+        .select('*, complaint:complaints(ticket_number, title, status)')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      admin
+        .from('workflow_jobs')
+        .select('*, complaint:complaints(ticket_number, title, status)')
+        .order('created_at', { ascending: false })
+        .limit(100)
+    ]);
+    return res.json({
+      events: eErr ? [] : events || [],
+      jobs: jErr ? [] : jobs || []
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // Admin Notification Console + Manual Retry
 router.get('/notifications', async (req, res, next) => {
   try {
     const admin = getSupabaseAdmin();
-    const { data, error } = await admin
+    const { channel, status } = req.query;
+    let query = admin
       .from('notifications')
-      .select('*, complaint:complaints(ticket_number, title)')
+      .select('*, complaint:complaints(ticket_number, title), recipient:profiles(full_name, email, phone)')
       .order('created_at', { ascending: false })
-      .limit(150);
+      .limit(200);
+    if (channel && channel !== 'ALL') query = query.eq('channel', channel);
+    if (status && status !== 'ALL') query = query.eq('status', status);
+    let { data, error } = await query;
+    if (error) {
+      let fbQuery = admin
+        .from('notifications')
+        .select('*, complaint:complaints(ticket_number, title), recipient:profiles(full_name, email, phone)')
+        .order('created_at', { ascending: false })
+        .limit(200);
+      if (status && status !== 'ALL') fbQuery = fbQuery.eq('status', status);
+      const fb = await fbQuery;
+      data = fb.data;
+      error = fb.error;
+    }
     if (error) throw error;
     return res.json({ notifications: data || [] });
   } catch (err) {

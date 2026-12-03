@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Bot, Building2, CheckCircle2, Clock, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
+import { BeforeAfterComparison } from '../../components/BeforeAfterComparison.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { apiRequest, apiWithFallback } from '../../lib/api.js';
@@ -118,7 +119,7 @@ export function ComplaintDetailPage() {
     );
   }
 
-  const { complaint: c, history, signedImageUrl } = data;
+  const { complaint: c, history, signedImageUrl, signedAfterImageUrl } = data;
   const activeIdx = LIFECYCLE_STAGES.indexOf(c.status);
 
   return (
@@ -232,6 +233,18 @@ export function ComplaintDetailPage() {
             )}
           </div>
         </div>
+
+        {(signedImageUrl || signedAfterImageUrl || c.before_after_verification || c.ai_image_analysis?.suggested_outcome_note || c.status === 'RESOLVED') && (
+          <BeforeAfterComparison
+            beforeUrl={signedImageUrl}
+            afterUrl={signedAfterImageUrl}
+            resolutionDate={c.resolved_at || c.after_image_uploaded_at}
+            resolutionDescription={c.resolution_notes || c.resolution_report?.actions_taken}
+            departmentName={c.department?.name}
+            verification={c.before_after_verification}
+            suggestedOutcomeNote={c.ai_image_analysis?.suggested_outcome_note}
+          />
+        )}
 
         {/* Step 12: Student Confirmation / Reopen Card */}
         {c.status === 'RESOLVED' && (

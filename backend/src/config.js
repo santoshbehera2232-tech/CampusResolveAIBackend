@@ -20,6 +20,9 @@ export const config = {
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
 
+  geminiApiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
+
   adkServiceUrl: (process.env.ADK_SERVICE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
   adkInternalSecret: process.env.ADK_INTERNAL_SECRET || 'dev-internal-adk-secret-change-me',
 
@@ -43,6 +46,16 @@ export const config = {
     webhookHeader: (process.env.BREVO_WEBHOOK_HEADER || 'X-Brevo-Webhook-Secret').toLowerCase()
   },
 
+  sms: {
+    provider: (process.env.SMS_PROVIDER || 'brevo').toLowerCase(),
+    brevoSender: process.env.BREVO_SMS_SENDER || '',
+    brevoTag: process.env.BREVO_SMS_TAG || 'campusresolve',
+    twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
+    twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
+    twilioPhoneNumber: process.env.TWILIO_PHONE_NUMBER || '',
+    defaultCountryCode: process.env.SMS_DEFAULT_COUNTRY_CODE || '+91'
+  },
+
   seo: {
     googleSiteVerification: process.env.GOOGLE_SITE_VERIFICATION || ''
   }
@@ -57,6 +70,10 @@ export function isSupabaseConfigured() {
   );
 }
 
+export function isGeminiConfigured() {
+  return Boolean(config.geminiApiKey && !config.geminiApiKey.includes('your-gemini'));
+}
+
 export function isBrevoApiConfigured() {
   return Boolean(config.brevo.apiKey && !config.brevo.apiKey.includes('your-brevo'));
 }
@@ -68,4 +85,24 @@ export function isBrevoSmtpConfigured() {
     config.brevo.smtpKey &&
     !config.brevo.smtpKey.includes('your-brevo')
   );
+}
+
+export function isBrevoSmsConfigured() {
+  return Boolean(
+    isBrevoApiConfigured() &&
+    config.sms.brevoSender &&
+    !config.sms.brevoSender.includes('your-sms')
+  );
+}
+
+export function isTwilioSmsConfigured() {
+  return Boolean(
+    config.sms.twilioAccountSid &&
+    config.sms.twilioAuthToken &&
+    config.sms.twilioPhoneNumber
+  );
+}
+
+export function isSmsConfigured() {
+  return isBrevoSmsConfigured() || isTwilioSmsConfigured();
 }

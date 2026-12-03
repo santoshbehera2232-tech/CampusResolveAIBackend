@@ -159,12 +159,26 @@ router.get('/:id', requireAuth, async (req, res, next) => {
         : history || [];
 
     let signedImageUrl = null;
+    let signedAfterImageUrl = null;
+    const admin = getSupabaseAdmin();
     if (complaint.image_path) {
-      const admin = getSupabaseAdmin();
       const { data: signed } = await admin.storage
         .from('complaint-images')
         .createSignedUrl(complaint.image_path, 3600);
       signedImageUrl = signed?.signedUrl || null;
+    }
+    const afterPath = complaint.after_image_path || complaint.resolution_report?.after_image_path || null;
+    if (afterPath) {
+      const { data: signedAfter } = await admin.storage
+        .from('resolution-images')
+        .createSignedUrl(afterPath, 3600);
+      signedAfterImageUrl = signedAfter?.signedUrl || null;
+    }
+    if (!complaint.before_after_verification && complaint.resolution_report?.before_after_verification) {
+      complaint.before_after_verification = complaint.resolution_report.before_after_verification;
+    }
+    if (!complaint.ai_image_analysis && complaint.ai_understanding?.vision_analysis) {
+      complaint.ai_image_analysis = complaint.ai_understanding.vision_analysis;
     }
 
     let approval = null;
@@ -183,6 +197,7 @@ router.get('/:id', requireAuth, async (req, res, next) => {
       complaint,
       history: visibleHistory,
       signedImageUrl,
+      signedAfterImageUrl,
       approval
     });
   } catch (err) {

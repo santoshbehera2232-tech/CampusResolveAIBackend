@@ -110,12 +110,17 @@ export async function fetchStudentComplaintDetailDirect(sb, id) {
     .order('created_at', { ascending: true });
 
   let signedImageUrl = null;
+  let signedAfterImageUrl = null;
   if (complaint.image_path) {
     const { data: signed } = await sb.storage.from('complaint-images').createSignedUrl(complaint.image_path, 3600);
     signedImageUrl = signed?.signedUrl || null;
   }
+  if (complaint.after_image_path) {
+    const { data: signedAfter } = await sb.storage.from('resolution-images').createSignedUrl(complaint.after_image_path, 3600);
+    signedAfterImageUrl = signedAfter?.signedUrl || null;
+  }
 
-  return { complaint, history: history || [], signedImageUrl };
+  return { complaint, history: history || [], signedImageUrl, signedAfterImageUrl };
 }
 
 export async function submitComplaintDirect(sb, userId, form, imageFile) {
@@ -278,9 +283,14 @@ export async function fetchAdminComplaintDetailDirect(sb, id) {
   ]);
 
   let signedImageUrl = null;
+  let signedAfterImageUrl = null;
   if (complaint.image_path) {
     const { data: signed } = await sb.storage.from('complaint-images').createSignedUrl(complaint.image_path, 3600);
     signedImageUrl = signed?.signedUrl || null;
+  }
+  if (complaint.after_image_path) {
+    const { data: signedAfter } = await sb.storage.from('resolution-images').createSignedUrl(complaint.after_image_path, 3600);
+    signedAfterImageUrl = signedAfter?.signedUrl || null;
   }
 
   return {
@@ -288,7 +298,8 @@ export async function fetchAdminComplaintDetailDirect(sb, id) {
     history: history || [],
     approvals: approvals || [],
     agentLogs: agentLogs || [],
-    signedImageUrl
+    signedImageUrl,
+    signedAfterImageUrl
   };
 }
 
@@ -434,5 +445,89 @@ export async function fetchAdminReportsDirect(sb) {
         avgResolutionHours: computeAvgHours(subset)
       };
     })
+  };
+}
+
+export async function fetchStudentNotificationHistoryDirect(sb, userId) {
+  if (!sb || !userId) return { notifications: [] };
+  const { data, error } = await sb
+    .from('notifications')
+    .select('*, complaint:complaints(ticket_number, title)')
+    .eq('recipient_profile_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) return { notifications: [] };
+  return { notifications: data || [] };
+}
+
+export async function fetchAdminStaffDirect(sb) {
+  const { data, error } = await sb
+    .from('profiles')
+    .select('id, email, full_name, role, phone, department_or_hostel, department_id, staff_title, is_active, created_at')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message || 'Failed to load staff directory.');
+  return { users: data || [] };
+}
+
+export async function updateAdminStaffDirect(sb, id, patch) {
+  const { data, error } = await sb.from('profiles').update(patch).eq('id', id).select().single();
+  if (error) throw new Error(error.message || 'Failed to update staff record.');
+  return { user: data };
+}
+
+export async function fetchAdminWorkflowsDirect(sb) {
+  const [{ data: events }, { data: jobs }] = await Promise.all([
+    sb.from('workflow_events').select('*, complaint:complaints(ticket_number, title, status)').order('created_at', { ascending: false }).limit(100),
+    sb.from('workflow_jobs').select('*, complaint:complaints(ticket_number, title, status)').order('created_at', { ascending: false }).limit(100)
+  ]);
+  return { events: events || [], jobs: jobs || [] };
+}
+
+export async function fetchAdminCommandCenterDirect(sb) {
+  const [{ data: complaints }, { data: recs }] = await Promise.all([
+    sb.from('complaints').select('id, ticket_number, title, location, category, urgency, status, created_at').order('created_at', { ascending: false }).limit(200),
+    sb.from('ai_recommendations').select('*, department:departments(id, code, name)').order('created_at', { ascending: false }).limit(50)
+  ]);
+  const rows = complaints || [];
+  const hotspotMap = new Map();
+  for (const c of rows) {
+    const locKey = String(c.location || 'Campus').trim();
+    const catKey = c.category || 'Other';
+    const key = `${locKey.toLowerCase()}||${catKey}`;
+    if (!hotspotMap.has(key)) {
+      hotspotMap.set(key, { location: locKey, category: catKey, total: 0, active: 0, urgent: 0, ticketNumbers: [], complaintIds: [] });
+    }
+    const h = hotspotMap.get(key);
+    h.total += 1;
+    if (!['RESOLVED', 'REJECTED', 'DUPLICATE', 'WITHDRAWN'].includes(c.status)) h.active += 1;
+    if (['HIGH', 'CRITICAL'].includes(c.urgency)) h.urgent += 1;
+    if (h.ticketNumbers.length < 6) h.ticketNumbers.push(c.ticket_number);
+    if (h.complaintIds.length < 10) h.complaintIds.push(c.id);
+  }
+  const hotspots = [...hotspotMap.values()].sort((a, b) => b.active - a.active || b.total - a.total).slice(0, 12);
+  const repeatedClusters = hotspots.filter((h) => h.total >= 2);
+  const dynamicRecs = repeatedClusters.map((h) => ({
+    id: `cluster-${h.location}-${h.category}`,
+    synthetic: true,
+    recommendation_type: 'SIMILAR_CLUSTER',
+    title: `${h.total} ${h.category} complaints reported near ${h.location}`,
+    summary: `${h.total} complaints (${h.active} active: ${h.ticketNumbers.join(', ')}) share this location and category.`,
+    hotspot_location: h.location,
+    related_complaint_ids: h.complaintIds,
+    status: 'PENDING'
+  }));
+  return {
+    executiveSummary: `Monitoring ${rows.length} complaints across ${hotspots.length} campus locations.`,
+    suggestedSolutions: [],
+    hotspots,
+    repeatedClusters,
+    recommendations: recs?.length ? recs : dynamicRecs,
+    priorityBreakdown: {
+      CRITICAL: rows.filter((c) => c.urgency === 'CRITICAL' && c.status !== 'RESOLVED').length,
+      HIGH: rows.filter((c) => c.urgency === 'HIGH' && c.status !== 'RESOLVED').length,
+      MEDIUM: rows.filter((c) => c.urgency === 'MEDIUM' && c.status !== 'RESOLVED').length,
+      LOW: rows.filter((c) => c.urgency === 'LOW' && c.status !== 'RESOLVED').length
+    }
   };
 }

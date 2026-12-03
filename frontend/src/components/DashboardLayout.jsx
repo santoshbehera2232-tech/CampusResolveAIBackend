@@ -11,12 +11,16 @@ import {
   FilePlus2,
   Inbox,
   LayoutDashboard,
+  Lightbulb,
   LogOut,
   Menu,
   Moon,
   Shield,
+  Sparkles,
   Sun,
   UserCircle2,
+  Users,
+  Workflow,
   X
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -105,20 +109,27 @@ export function DashboardLayout({ children, title }) {
 
   const navItems = isAdmin
     ? [
-        { to: '/admin/dashboard', label: 'Admin Dashboard', icon: LayoutDashboard, end: true },
+        { to: '/admin/dashboard', label: 'Overview', icon: LayoutDashboard, end: true },
         { to: '/admin/complaints', label: 'All Complaints', icon: Inbox },
+        { to: '/admin/departments', label: 'Departments', icon: Building2 },
+        { to: '/admin/staff', label: 'Staff Management', icon: Users },
+        { to: '/admin/ai-command', label: 'Campus AI Command Center', icon: Sparkles },
+        { to: '/admin/ai-recommendations', label: 'AI Recommendations', icon: Lightbulb },
+        { to: '/admin/workflows', label: 'Workflow Automation', icon: Workflow },
         { to: '/admin/approvals', label: 'Approval Queue', icon: ClipboardCheck },
         { to: '/admin/resolutions', label: 'Resolution Mgmt', icon: FileCheck2 },
-        { to: '/admin/departments', label: 'Departments', icon: Building2 },
+        { to: '/admin/notifications', label: 'Notification History', icon: Bell },
         { to: '/admin/logs', label: 'AI Agent Logs', icon: Activity },
-        { to: '/admin/notifications', label: 'Notifications', icon: Bell },
-        { to: '/admin/reports', label: 'Reports & Analytics', icon: BarChart3 },
-        { to: '/admin/profile', label: 'Admin Profile', icon: UserCircle2 }
+        { to: '/admin/reports', label: 'Analytics', icon: BarChart3 },
+        { to: '/admin/profile', label: 'Settings', icon: UserCircle2 }
       ]
     : [
-        { to: '/student', label: 'My Dashboard', icon: LayoutDashboard, end: true },
+        { to: '/student', label: 'Overview', icon: LayoutDashboard, end: true },
+        { to: '/student/complaints', label: 'My Complaints', icon: Inbox },
         { to: '/student/submit', label: 'Submit Complaint', icon: FilePlus2 },
-        { to: '/student/profile', label: 'Profile & Language', icon: UserCircle2 }
+        { to: '/student/campus-ai', label: 'Campus AI', icon: Sparkles },
+        { to: '/student/notifications', label: 'Notifications', icon: Bell },
+        { to: '/student/profile', label: 'Profile', icon: UserCircle2 }
       ];
 
   const handleLogout = async () => {

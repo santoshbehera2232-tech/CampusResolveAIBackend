@@ -31,3 +31,11 @@ export const authLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please try again later.' }
 });
+
+export const aiAnalysisLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'AI analysis rate limit reached. Please wait a few minutes before running more analyses.' }
+});

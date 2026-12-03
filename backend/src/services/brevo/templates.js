@@ -170,41 +170,43 @@ const EVENT_COPY = {
   },
   status_in_progress: {
     en: {
-      subject: (d) => `[${d.ticketNumber}] Work In Progress — ${d.title}`,
-      heading: 'Resolution work is now in progress',
-      body: 'The assigned campus team has started active work on resolving your ticket.',
-      mandatory: false
+      subject: () => 'Your Campus Complaint Is Now Being Processed — CampusResolve AI',
+      heading: 'Your Campus Complaint Is Now Being Processed',
+      body: (d) =>
+        `Hello ${d.studentName || 'Student'},\n\nYour complaint has been reviewed and our campus administration has started working on it. Our team is working to resolve your issue as soon as possible. You can track your complaint through your CampusResolve AI dashboard.`,
+      mandatory: true
     },
     hi: {
-      subject: (d) => `[${d.ticketNumber}] कार्य प्रगति पर है — ${d.title}`,
+      subject: (d) => `[${d.ticketNumber}] आपकी शिकायत पर कार्य प्रगति पर है — CampusResolve AI`,
       heading: 'समाधान कार्य अब प्रगति पर है',
-      body: 'संबद्ध कैंपस टीम ने आपके टिकट के समाधान पर कार्य शुरू कर दिया है।',
-      mandatory: false
+      body: (d) => `नमस्ते ${d.studentName || 'छात्र'}, आपकी शिकायत की समीक्षा कर ली गई है और कैंपस प्रशासन ने इस पर कार्य शुरू कर दिया है।`,
+      mandatory: true
     },
     or: {
-      subject: (d) => `[${d.ticketNumber}] କାର୍ଯ୍ୟ ଚାଲୁଅଛି — ${d.title}`,
+      subject: (d) => `[${d.ticketNumber}] ଆପଣଙ୍କ ଅଭିଯୋଗ ଉପରେ କାର୍ଯ୍ୟ ଚାଲୁଅଛି — CampusResolve AI`,
       heading: 'ସମାଧାନ କାର୍ଯ୍ୟ ବର୍ତ୍ତମାନ ଚାଲୁଅଛି',
-      body: 'ସମ୍ପୃକ୍ତ କ୍ୟାମ୍ପସ୍ ଟିମ୍ ଆପଣଙ୍କ ଟିକେଟ୍ ସମାଧାନ ପାଇଁ କାର୍ଯ୍ୟ ଆରମ୍ଭ କରିଛନ୍ତି।',
-      mandatory: false
+      body: (d) => `ନମସ୍କାର ${d.studentName || 'ଛାତ୍ର'}, ଆପଣଙ୍କ ଅଭିଯୋଗର ସମୀକ୍ଷା କରାଯାଇଛି ଏବଂ କ୍ୟାମ୍ପସ୍ ପ୍ରଶାସନ କାର୍ଯ୍ୟ ଆରମ୍ଭ କରିଛନ୍ତି।`,
+      mandatory: true
     }
   },
   complaint_resolved: {
     en: {
-      subject: (d) => `[${d.ticketNumber}] Complaint Resolved — ${d.title}`,
-      heading: 'Your campus complaint has been resolved',
-      body: (d) => `Your issue has been marked as RESOLVED.${d.note ? ` Resolution notes: ${d.note}` : ''}`,
+      subject: () => 'Your Campus Complaint Has Been Successfully Resolved!',
+      heading: 'Your Campus Complaint Has Been Successfully Resolved',
+      body: (d) =>
+        `Hello ${d.studentName || 'Student'},\n\nGood news! Your reported campus issue has been successfully resolved.${d.note ? ` Resolution Summary: ${d.note}` : ''}\n\nThank you for helping us improve our campus. Please visit your dashboard to review the resolution and provide feedback.`,
       mandatory: true
     },
     hi: {
       subject: (d) => `[${d.ticketNumber}] शिकायत का समाधान हो गया — ${d.title}`,
       heading: 'आपकी कैंपस शिकायत का समाधान हो गया है',
-      body: (d) => `आपकी समस्या को RESOLVED के रूप में चिह्नित किया गया है।${d.note ? ` समाधान विवरण: ${d.note}` : ''}`,
+      body: (d) => `नमस्ते ${d.studentName || 'छात्र'}, आपकी समस्या को RESOLVED के रूप में चिह्नित किया गया है।${d.note ? ` समाधान विवरण: ${d.note}` : ''}`,
       mandatory: true
     },
     or: {
       subject: (d) => `[${d.ticketNumber}] ଅଭିଯୋଗ ସମାଧାନ ହେଲା — ${d.title}`,
       heading: 'ଆପଣଙ୍କ କ୍ୟାମ୍ପସ୍ ଅଭିଯୋଗ ସମାଧାନ ହୋଇଛି',
-      body: (d) => `ଆପଣଙ୍କ ସମସ୍ୟାକୁ RESOLVED ଭାବେ ଚିହ୍ନିତ କରାଯାଇଛି।${d.note ? ` ସମାଧାନ ବିବରଣୀ: ${d.note}` : ''}`,
+      body: (d) => `ନମସ୍କାର ${d.studentName || 'ଛାତ୍ର'}, ଆପଣଙ୍କ ସମସ୍ୟାକୁ RESOLVED ଭାବେ ଚିହ୍ନିତ କରାଯାଇଛି।${d.note ? ` ସମାଧାନ ବିବରଣୀ: ${d.note}` : ''}`,
       mandatory: true
     }
   },
@@ -382,4 +384,22 @@ export function renderNotificationEmail(eventName, language, data) {
     textContent,
     isMandatory: Boolean(copy.mandatory)
   };
+}
+
+export function renderNotificationSms(eventName, data) {
+  const studentName = data.studentName || 'Student';
+  const complaintId = data.ticketNumber || data.complaintId || 'N/A';
+  const title = data.title || 'your issue';
+  const department = data.departmentName || 'Campus Administration';
+  const summary = data.note ? ` ${String(data.note).trim()}` : '';
+
+  if (eventName === 'status_in_progress') {
+    return `Hello ${studentName}, your complaint #${complaintId} regarding ${title} is now being processed by the ${department} department. Track its progress through CampusResolve AI.`;
+  }
+
+  if (eventName === 'complaint_resolved') {
+    return `Good news ${studentName}! Your complaint #${complaintId} has been marked RESOLVED.${summary} Thank you for using CampusResolve AI.`;
+  }
+
+  return `CampusResolve AI update for ${studentName}: Complaint #${complaintId} (${title}) status is now ${data.status || 'UPDATED'}.`;
 }

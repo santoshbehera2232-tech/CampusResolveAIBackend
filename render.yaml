@@ -50,9 +50,17 @@ services:
         sync: false
       - key: VITE_SUPABASE_ANON_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
       - key: ADK_SERVICE_URL
         sync: false
       - key: ADK_INTERNAL_SECRET
+        sync: false
+      - key: SMS_PROVIDER
+        value: brevo
+      - key: BREVO_SMS_SENDER
         sync: false
       - key: BREVO_TRANSPORT
         value: api

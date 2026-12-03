@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import { config, isSupabaseConfigured } from '../../config.js';
 import { getSupabaseAdmin } from '../../lib/supabase.js';
-import { renderNotificationEmail } from './templates.js';
-import { NotificationProviderError, selectNotificationProvider } from './providers.js';
+import { renderNotificationEmail, renderNotificationSms } from './templates.js';
+import {
+  NotificationProviderError,
+  normalizePhoneNumber,
+  selectNotificationProvider,
+  selectSmsProvider
+} from './providers.js';
 
 const COMMAND_SCHEMAS = {
   'notify.complaint_submitted': z.object({ complaint_id: z.string().uuid() }),
@@ -68,6 +73,43 @@ const COMMAND_TO_EVENT = {
 
 function sanitizeError(err) {
   return String(err?.message || err || 'Unknown notification error').slice(0, 400);
+}
+
+function strip005Fields(row) {
+  const { event_type, recipient_phone, error_message, ...rest } = row;
+  if (rest.channel === 'sms') rest.channel = 'in_app';
+  if (['brevo_sms', 'twilio_sms'].includes(rest.provider)) rest.provider = 'in_app';
+  if (rest.status === 'SKIPPED_NO_CREDENTIALS') rest.status = 'FAILED';
+  return rest;
+}
+
+async function insertNotificationSafe(admin, row, { upsert = false } = {}) {
+  const exec = (payload) =>
+    upsert
+      ? admin.from('notifications').upsert(payload, { onConflict: 'idempotency_key' }).select().single()
+      : admin.from('notifications').insert(payload).select().single();
+
+  let { data, error } = await exec(row);
+  if (error) {
+    const fallbackRow = strip005Fields(row);
+    const retry = await exec(fallbackRow);
+    data = retry.data;
+    error = retry.error;
+  }
+  return { data, error };
+}
+
+async function updateNotificationSafe(admin, id, patch) {
+  let { data, error } = await admin.from('notifications').update(patch).eq('id', id).select().single();
+  if (error) {
+    const { event_type, recipient_phone, error_message, ...rest } = patch;
+    if (['brevo_sms', 'twilio_sms'].includes(rest.provider)) rest.provider = 'in_app';
+    if (rest.status === 'SKIPPED_NO_CREDENTIALS') rest.status = 'FAILED';
+    const retry = await admin.from('notifications').update(rest).eq('id', id).select().single();
+    data = retry.data;
+    error = retry.error;
+  }
+  return { data, error };
 }
 
 export async function createInAppNotification({
@@ -280,6 +322,7 @@ export async function dispatchNotificationCommand({
     : `/student/complaints/${complaint.id}`;
 
   const rendered = renderNotificationEmail(eventName, language, {
+    studentName: target.full_name || 'Student',
     ticketNumber: complaint.ticket_number,
     title: complaint.title,
     category: complaint.category,
@@ -322,29 +365,28 @@ export async function dispatchNotificationCommand({
 
   let record = existing;
   if (!record) {
-    const { data: inserted, error: insertErr } = await admin
-      .from('notifications')
-      .insert({
-        complaint_id: complaint.id,
-        approval_request_id: approvalRequest?.id || null,
-        recipient_profile_id: target.id,
-        recipient_email: target.email,
-        command_name: commandName,
-        language,
-        subject: rendered.subject,
-        provider: provider.name,
-        status: 'QUEUED',
-        idempotency_key: key,
-        attempt_count: 0,
-        max_attempts: 3,
-        payload_meta: {
-          ticket_number: complaint.ticket_number,
-          event_name: eventName
-        },
-        audit_log: [auditEntry]
-      })
-      .select()
-      .single();
+    const { data: inserted, error: insertErr } = await insertNotificationSafe(admin, {
+      complaint_id: complaint.id,
+      approval_request_id: approvalRequest?.id || null,
+      recipient_profile_id: target.id,
+      recipient_email: target.email,
+      command_name: commandName,
+      channel: 'email',
+      event_type: eventName,
+      language,
+      subject: rendered.subject,
+      message: rendered.textContent,
+      provider: provider.name,
+      status: 'QUEUED',
+      idempotency_key: key,
+      attempt_count: 0,
+      max_attempts: 3,
+      payload_meta: {
+        ticket_number: complaint.ticket_number,
+        event_name: eventName
+      },
+      audit_log: [auditEntry]
+    });
 
     if (insertErr) throw insertErr;
     record = inserted;
@@ -387,21 +429,17 @@ async function executeNotificationSend(record, { toEmail, toName, subject, htmlC
       }
     ];
 
-    const { data: updated } = await admin
-      .from('notifications')
-      .update({
-        status: 'SENT',
-        provider: result.provider,
-        provider_message_id: result.messageId,
-        attempt_count: nextAttempt,
-        sent_at: new Date().toISOString(),
-        next_retry_at: null,
-        last_error: null,
-        audit_log: updatedAudit
-      })
-      .eq('id', record.id)
-      .select()
-      .single();
+    const { data: updated } = await updateNotificationSafe(admin, record.id, {
+      status: 'SENT',
+      provider: result.provider,
+      provider_message_id: result.messageId,
+      attempt_count: nextAttempt,
+      sent_at: new Date().toISOString(),
+      next_retry_at: null,
+      last_error: null,
+      error_message: null,
+      audit_log: updatedAudit
+    });
 
     return { skipped: false, notification: updated };
   } catch (err) {
@@ -426,18 +464,14 @@ async function executeNotificationSend(record, { toEmail, toName, subject, htmlC
       }
     ];
 
-    const { data: updated } = await admin
-      .from('notifications')
-      .update({
-        status: newStatus,
-        attempt_count: nextAttempt,
-        next_retry_at: nextRetryAt,
-        last_error: sanitizeError(err),
-        audit_log: updatedAudit
-      })
-      .eq('id', record.id)
-      .select()
-      .single();
+    const { data: updated } = await updateNotificationSafe(admin, record.id, {
+      status: newStatus,
+      attempt_count: nextAttempt,
+      next_retry_at: nextRetryAt,
+      last_error: sanitizeError(err),
+      error_message: sanitizeError(err),
+      audit_log: updatedAudit
+    });
 
     if (newStatus === 'DEAD_LETTER') {
       await emitAdminDeliveryAlert({
@@ -467,15 +501,62 @@ export async function retryNotificationById(notificationId, { callerRole = 'syst
     return { skipped: true, reason: 'already_sent_or_delivered', notification: record };
   }
 
+  if (record.channel === 'sms') {
+    const smsProvider = selectSmsProvider();
+    if (!smsProvider.isConfigured() || !record.recipient_phone) {
+      return { skipped: true, reason: 'sms_credentials_or_phone_missing', notification: record };
+    }
+    const nextAttempt = (record.attempt_count || 0) + 1;
+    try {
+      const res = await smsProvider.sendSms({
+        toPhone: record.recipient_phone,
+        content: record.message || record.subject
+      });
+      const { data: upd } = await admin
+        .from('notifications')
+        .update({
+          status: 'SENT',
+          provider: res.provider,
+          provider_message_id: res.messageId,
+          attempt_count: nextAttempt,
+          sent_at: new Date().toISOString(),
+          next_retry_at: null,
+          last_error: null,
+          error_message: null
+        })
+        .eq('id', record.id)
+        .select()
+        .single();
+      return { skipped: false, notification: upd };
+    } catch (err) {
+      const exhausted = nextAttempt >= (record.max_attempts || 3);
+      const { data: upd } = await admin
+        .from('notifications')
+        .update({
+          status: exhausted ? 'DEAD_LETTER' : 'FAILED',
+          attempt_count: nextAttempt,
+          last_error: sanitizeError(err),
+          error_message: sanitizeError(err),
+          next_retry_at: exhausted ? null : new Date(Date.now() + 60000).toISOString()
+        })
+        .eq('id', record.id)
+        .select()
+        .single();
+      return { skipped: false, error: sanitizeError(err), notification: upd };
+    }
+  }
+
   const eventName = record.payload_meta?.event_name || COMMAND_TO_EVENT[record.command_name] || 'complaint_submitted';
   const complaint = record.complaint;
   const rendered = renderNotificationEmail(eventName, record.language || 'en', {
+    studentName: record.recipient?.full_name || 'Student',
     ticketNumber: complaint?.ticket_number || record.payload_meta?.ticket_number || 'N/A',
     title: complaint?.title || 'Campus Support Ticket',
     category: complaint?.category || 'General',
     location: complaint?.location || 'Campus',
     status: complaint?.status || 'OPEN',
     departmentName: complaint?.department?.name || 'Pending Assignment',
+    note: complaint?.resolution_notes || '',
     timestamp: new Date().toISOString(),
     actionUrl: `${config.appBaseUrl}/student`
   });
@@ -499,6 +580,145 @@ export async function retryNotificationById(notificationId, { callerRole = 'syst
     textContent: rendered.textContent,
     provider
   });
+}
+
+export async function dispatchSmsNotification({
+  complaint,
+  eventName,
+  note = '',
+  callerRole = 'system',
+  callerId = null,
+  idempotencyKey
+}) {
+  if (!isSupabaseConfigured() || !complaint?.student) {
+    return { skipped: true, reason: 'missing_student_context' };
+  }
+
+  const student = complaint.student;
+  if (student.sms_notifications_enabled === false) {
+    return { skipped: true, reason: 'student_opted_out_sms' };
+  }
+
+  const admin = getSupabaseAdmin();
+  const key = idempotencyKey || `sms:${eventName}:${complaint.id}:${complaint.reopened_count || 0}`;
+
+  const { data: existing } = await admin
+    .from('notifications')
+    .select('*')
+    .eq('idempotency_key', key)
+    .maybeSingle();
+
+  if (existing && ['SENT', 'DELIVERED'].includes(existing.status)) {
+    return { skipped: true, reason: 'idempotent_already_sent', notification: existing };
+  }
+
+  const smsText = renderNotificationSms(eventName, {
+    studentName: student.full_name || 'Student',
+    ticketNumber: complaint.ticket_number,
+    complaintId: complaint.ticket_number || complaint.id,
+    title: complaint.title,
+    departmentName: complaint.department?.name || 'Campus Administration',
+    status: complaint.status,
+    note
+  });
+
+  const phone = normalizePhoneNumber(student.phone);
+  const smsProvider = selectSmsProvider();
+
+  if (!phone || !smsProvider.isConfigured()) {
+    const skipReason = !phone
+      ? 'Student phone number not registered in profile.'
+      : 'SMS provider credentials (BREVO_SMS_SENDER / TWILIO_*) not configured.';
+    const { data: skippedRow } = await insertNotificationSafe(
+      admin,
+      {
+        complaint_id: complaint.id,
+        recipient_profile_id: student.id,
+        recipient_email: student.email || 'sms-only@campusresolve.local',
+        recipient_phone: phone || student.phone || null,
+        command_name: `sms.${eventName}`,
+        channel: 'sms',
+        event_type: eventName,
+        language: 'en',
+        subject: `SMS (${eventName}) — ${complaint.ticket_number}`,
+        message: smsText,
+        provider: smsProvider.name,
+        status: 'SKIPPED_NO_CREDENTIALS',
+        idempotency_key: key,
+        last_error: skipReason,
+        error_message: skipReason,
+        payload_meta: { ticket_number: complaint.ticket_number, event_name: eventName, intended_channel: 'sms', recipient_phone: phone || null },
+        audit_log: [{ at: new Date().toISOString(), action: 'SKIPPED', reason: skipReason, callerRole, callerId }]
+      },
+      { upsert: true }
+    );
+
+    return { skipped: true, reason: skipReason, notification: skippedRow };
+  }
+
+  let record = existing;
+  if (!record) {
+    const { data: inserted, error: insErr } = await insertNotificationSafe(admin, {
+      complaint_id: complaint.id,
+      recipient_profile_id: student.id,
+      recipient_email: student.email || 'sms-only@campusresolve.local',
+      recipient_phone: phone,
+      command_name: `sms.${eventName}`,
+      channel: 'sms',
+      event_type: eventName,
+      language: 'en',
+      subject: `SMS (${eventName}) — ${complaint.ticket_number}`,
+      message: smsText,
+      provider: smsProvider.name,
+      status: 'QUEUED',
+      idempotency_key: key,
+      attempt_count: 0,
+      max_attempts: 3,
+      payload_meta: { ticket_number: complaint.ticket_number, event_name: eventName, intended_channel: 'sms', recipient_phone: phone },
+      audit_log: [{ at: new Date().toISOString(), action: 'SMS_QUEUED', callerRole, callerId }]
+    });
+    if (insErr) throw insErr;
+    record = inserted;
+  }
+
+  const nextAttempt = (record.attempt_count || 0) + 1;
+  try {
+    const result = await smsProvider.sendSms({ toPhone: phone, content: smsText });
+    const { data: updated } = await updateNotificationSafe(admin, record.id, {
+      status: 'SENT',
+      provider: result.provider,
+      provider_message_id: result.messageId,
+      attempt_count: nextAttempt,
+      sent_at: new Date().toISOString(),
+      next_retry_at: null,
+      last_error: null,
+      error_message: null,
+      audit_log: [
+        ...(record.audit_log || []),
+        { at: new Date().toISOString(), attempt: nextAttempt, provider: result.provider, messageId: result.messageId, action: 'SENT' }
+      ]
+    });
+    return { skipped: false, notification: updated };
+  } catch (err) {
+    const isPermanent = err instanceof NotificationProviderError && err.permanent;
+    const exhausted = nextAttempt >= (record.max_attempts || 3);
+    const newStatus = isPermanent || exhausted ? 'DEAD_LETTER' : 'FAILED';
+    const nextRetryAt =
+      newStatus === 'FAILED' ? new Date(Date.now() + Math.min(300, Math.pow(2, nextAttempt) * 15) * 1000).toISOString() : null;
+
+    const { data: updated } = await updateNotificationSafe(admin, record.id, {
+      status: newStatus,
+      attempt_count: nextAttempt,
+      next_retry_at: nextRetryAt,
+      last_error: sanitizeError(err),
+      error_message: sanitizeError(err),
+      audit_log: [
+        ...(record.audit_log || []),
+        { at: new Date().toISOString(), attempt: nextAttempt, provider: smsProvider.name, action: newStatus, error: sanitizeError(err) }
+      ]
+    });
+    return { skipped: false, error: sanitizeError(err), notification: updated };
+  }
 }
 
 export async function processDueNotificationRetries() {

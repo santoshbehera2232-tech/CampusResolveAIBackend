@@ -34,6 +34,36 @@ router.get('/in-app', requireAuth, async (req, res, next) => {
   }
 });
 
+// Full multi-channel (Email, SMS, In-App) notification history for signed-in user
+router.get('/history', requireAuth, async (req, res, next) => {
+  try {
+    if (!isSupabaseConfigured()) {
+      return res.json({ notifications: [] });
+    }
+    const admin = getSupabaseAdmin();
+    let { data, error } = await admin
+      .from('notifications')
+      .select('id, complaint_id, channel, event_type, command_name, recipient_email, recipient_phone, subject, message, status, provider, provider_message_id, last_error, error_message, sent_at, delivered_at, created_at, complaint:complaints(ticket_number, title)')
+      .eq('recipient_profile_id', req.user.id)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (error) {
+      const fb = await admin
+        .from('notifications')
+        .select('id, complaint_id, channel, command_name, recipient_email, subject, message, status, provider, provider_message_id, last_error, payload_meta, sent_at, delivered_at, created_at, complaint:complaints(ticket_number, title)')
+        .eq('recipient_profile_id', req.user.id)
+        .order('created_at', { ascending: false })
+        .limit(100);
+      data = fb.data;
+      error = fb.error;
+    }
+    if (error) return res.json({ notifications: [] });
+    return res.json({ notifications: data || [] });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.patch('/in-app/:id/read', requireAuth, async (req, res, next) => {
   try {
     if (!z.string().uuid().safeParse(req.params.id).success) {
