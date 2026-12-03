@@ -28,7 +28,8 @@ export async function createServer() {
   app.use(
     helmet({
       contentSecurityPolicy: false, // Configured per deployment reverse proxy; keeps inline JSON-LD & Vite dev clean
-      crossOriginEmbedderPolicy: false
+      crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' }
     })
   );
 

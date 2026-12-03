@@ -14,7 +14,7 @@ export const config = {
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT || 3000),
   appBaseUrl: (process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, ''),
-  frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:3000',
+  frontendOrigin: process.env.FRONTEND_ORIGIN || '*',
 
   supabaseUrl: process.env.SUPABASE_URL || '',
   supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',

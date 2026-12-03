@@ -3,6 +3,8 @@ import hmac
 from contextlib import asynccontextmanager
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -129,6 +131,15 @@ async def lifespan(app: Starlette):
 
 app = Starlette(
     lifespan=lifespan,
+    middleware=[
+        Middleware(
+            CORSMiddleware,
+            allow_origin_regex=".*",
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    ],
     routes=[
         Route("/health", health, methods=["GET"]),
         Route("/adk/workflows/start", start_workflow, methods=["POST"]),

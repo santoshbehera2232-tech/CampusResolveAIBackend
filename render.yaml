@@ -37,7 +37,7 @@ services:
       - key: APP_BASE_URL
         sync: false
       - key: FRONTEND_ORIGIN
-        sync: false
+        value: "*"
       - key: VITE_APP_BASE_URL
         sync: false
       - key: SUPABASE_URL
