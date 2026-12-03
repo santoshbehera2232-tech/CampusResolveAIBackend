@@ -461,17 +461,29 @@ export async function fetchStudentNotificationHistoryDirect(sb, userId) {
 }
 
 export async function fetchAdminStaffDirect(sb) {
-  const { data, error } = await sb
+  let { data, error } = await sb
     .from('profiles')
     .select('id, email, full_name, role, phone, department_or_hostel, department_id, staff_title, is_active, created_at')
     .order('created_at', { ascending: false })
     .limit(200);
+  if (error && (error.code === '42703' || isSchemaMissingError(error) || String(error.message).includes('does not exist'))) {
+    const fallback = await sb
+      .from('profiles')
+      .select('id, email, full_name, role, phone, department_or_hostel, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    data = fallback.data;
+    error = fallback.error;
+  }
   if (error) throw new Error(error.message || 'Failed to load staff directory.');
   return { users: data || [] };
 }
 
 export async function updateAdminStaffDirect(sb, id, patch) {
-  const { data, error } = await sb.from('profiles').update(patch).eq('id', id).select().single();
+  let { data, error } = await sb.from('profiles').update(patch).eq('id', id).select().single();
+  if (error && (error.code === '42703' || isSchemaMissingError(error) || String(error.message).includes('does not exist'))) {
+    throw new Error('Run supabase/migrations/005_automation_and_ai_upgrade.sql in Supabase SQL Editor to enable department assignment & active status updates.');
+  }
   if (error) throw new Error(error.message || 'Failed to update staff record.');
   return { user: data };
 }
