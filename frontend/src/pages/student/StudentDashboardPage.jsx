@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, FilePlus2, FolderCheck, Inbox, RefreshCw, Search } from 'lucide-react';
+import { Clock, FilePlus2, FolderCheck, Inbox, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
+import { CampusAISolverWidget } from '../../components/CampusAISolverWidget.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -99,7 +100,7 @@ export function StudentDashboardPage() {
             {profile?.department_or_hostel || 'Campus Resident'} • Language: {profile?.preferred_language?.toUpperCase() || 'EN'}
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
             onClick={fetchData}
@@ -107,6 +108,12 @@ export function StudentDashboardPage() {
           >
             <RefreshCw className="w-4 h-4" /> Refresh
           </button>
+          <a
+            href="#campus-ai-solver"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-500/40 hover:bg-indigo-500/60 border border-white/25 text-sm font-semibold transition-colors"
+          >
+            <Sparkles className="w-4 h-4" /> Ask AI With Photo
+          </a>
           <Link
             to="/student/submit"
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white text-brand-700 hover:bg-brand-50 text-sm font-semibold shadow-sm"
@@ -137,6 +144,11 @@ export function StudentDashboardPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* Integrated Gemini Vision AI Issue Analyzer & Solver Agent */}
+      <div className="mt-6">
+        <CampusAISolverWidget compact onComplaintCreated={fetchData} />
       </div>
 
       {/* Complaint History Table */}

@@ -173,9 +173,33 @@ Strict Integrity Rules:
   const severity = ['Low', 'Medium', 'High', 'Critical'].includes(parsed.severity) ? parsed.severity : 'Medium';
   const priority = ['Low', 'Medium', 'High', 'Urgent'].includes(parsed.priority) ? parsed.priority : 'Medium';
 
+  const immediate = Array.isArray(parsed.immediate_actions) ? parsed.immediate_actions.slice(0, 6).map(String) : [];
+  const permanent = Array.isArray(parsed.permanent_solution) ? parsed.permanent_solution.slice(0, 6).map(String) : [];
+  const materials = Array.isArray(parsed.required_materials) ? parsed.required_materials.slice(0, 8).map(String) : [];
+  const observation = String(parsed.ai_observation || 'Visual review completed.');
+  const dept = String(parsed.recommended_department || 'General Campus Support');
+  const issueTitle = String(parsed.issue_title || `${normalizedCategory} Issue Report`).slice(0, 140);
+
+  const textSolutionGuide = [
+    `ISSUE DIAGNOSIS: ${issueTitle}`,
+    `Category: ${normalizedCategory} | Severity: ${severity} | Priority: ${priority}`,
+    `Validation: ${validationStatus}`,
+    `Recommended Department: ${dept}`,
+    '',
+    'WHAT AI SEES IN THE IMAGE:',
+    observation,
+    '',
+    'IMMEDIATE SAFETY & FIRST-AID ACTIONS:',
+    ...(immediate.length ? immediate.map((s, i) => `${i + 1}. ${s}`) : ['1. Keep safe distance and alert campus maintenance.']),
+    '',
+    'STEP-BY-STEP SOLVING IDEAS (RECOMMENDED SOLUTION):',
+    ...(permanent.length ? permanent.map((s, i) => `${i + 1}. ${s}`) : ['1. Inspect and repair the affected campus asset safely.']),
+    ...(materials.length ? ['', `MATERIALS / RESOURCES NEEDED: ${materials.join(', ')}`] : [])
+  ].join('\n');
+
   return {
     model_used: model,
-    issue_title: String(parsed.issue_title || `${normalizedCategory} Issue Report`).slice(0, 140),
+    issue_title: issueTitle,
     category: normalizedCategory,
     severity,
     priority,
@@ -183,11 +207,12 @@ Strict Integrity Rules:
     validation_reason: String(parsed.validation_reason || 'Submitted for administrator verification.'),
     is_campus_maintenance_relevant: Boolean(parsed.is_campus_maintenance_relevant ?? validationStatus !== 'Irrelevant Image'),
     has_visible_issue_evidence: Boolean(parsed.has_visible_issue_evidence ?? validationStatus === 'Valid Issue Evidence'),
-    ai_observation: String(parsed.ai_observation || 'Visual review completed.'),
-    recommended_department: String(parsed.recommended_department || 'General Campus Support'),
-    immediate_actions: Array.isArray(parsed.immediate_actions) ? parsed.immediate_actions.slice(0, 6).map(String) : [],
-    permanent_solution: Array.isArray(parsed.permanent_solution) ? parsed.permanent_solution.slice(0, 6).map(String) : [],
-    required_materials: Array.isArray(parsed.required_materials) ? parsed.required_materials.slice(0, 8).map(String) : [],
+    ai_observation: observation,
+    recommended_department: dept,
+    immediate_actions: immediate,
+    permanent_solution: permanent,
+    required_materials: materials,
+    text_solution_guide: textSolutionGuide,
     estimated_resolution_time: `AI-generated indicative estimate, subject to administrator verification${parsed.indicative_resolution_timeframe ? ` (${parsed.indicative_resolution_timeframe})` : ''}.`,
     confidence_label: parsed.uncertainty_note
       ? `Uncertainty Note: ${String(parsed.uncertainty_note)}`

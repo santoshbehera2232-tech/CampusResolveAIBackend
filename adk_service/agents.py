@@ -205,3 +205,195 @@ async def run_adk_structured_agent(
     if isinstance(raw_value, str):
         return schema_cls.model_validate_json(raw_value)
     raise ValueError(f"Agent {agent.name} did not produce a valid {schema_cls.__name__} output.")
+
+
+def build_vision_solver_agent() -> LlmAgent:
+    return LlmAgent(
+        name="campus_vision_solver_agent",
+        model=GEMINI_MODEL,
+        description="Inspects student-uploaded problem images via Gemini Vision and returns structured analysis plus plain-text solving ideas.",
+        instruction=(
+            "You are the CampusResolve AI Visual Problem Solver Agent.\n"
+            "Analyze the uploaded photograph alongside the student's context and return STRICT JSON (no markdown fences) with keys:\n"
+            "issue_title, category (one of Electricity, Water, Wi-Fi, Computer, Projector, Cleanliness, Hostel, Infrastructure, Other), "
+            "severity (Low | Medium | High | Critical), priority (Low | Medium | High | Urgent), "
+            "validation_status (Valid Issue Evidence | Needs Manual Verification | Unclear Image | Irrelevant Image), "
+            "validation_reason, is_campus_maintenance_relevant (bool), has_visible_issue_evidence (bool), "
+            "ai_observation, recommended_department, immediate_actions (array of strings), "
+            "permanent_solution (array of strings), required_materials (array of strings), "
+            "indicative_resolution_timeframe, uncertainty_note, suggested_post_repair_outcome.\n"
+            "Rules: Never invent confidence percentages. Never claim photographic authenticity/recency is proven. "
+            "Set Irrelevant Image if unrelated (selfie/meme/blank), Unclear Image if blurry/dark."
+        ),
+    )
+
+
+async def run_adk_vision_solver_agent(
+    *,
+    image_bytes: bytes,
+    mime_type: str,
+    description: str,
+    location: str,
+    selected_category: str,
+    departments: list[dict[str, Any]],
+    session_id: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """Run multimodal Gemini Vision analysis through Google ADK LlmAgent + Runner."""
+    import asyncio
+
+    if not is_gemini_configured():
+        raise RuntimeError("GEMINI_API_KEY is not configured on the ADK service.")
+
+    dept_names = ", ".join(
+        f"{d.get('name', '')} ({d.get('code', '')})" for d in departments if d.get("name")
+    ) or "Electrical Maintenance, Plumbing & Water Works, Campus Wi-Fi & Network, IT Labs & Computers, Campus Sanitation, Hostel Maintenance, Civil & Structural Works, General Campus Support"
+
+    prompt = (
+        f"Student Context:\n"
+        f"- Selected Category: {selected_category or 'Not specified'}\n"
+        f"- Campus Location: {location or 'Not specified'}\n"
+        f"- Issue Description: {description or 'No description provided'}\n"
+        f"- Available Campus Departments: {dept_names}\n\n"
+        "Inspect the attached image carefully and reply ONLY with strict valid JSON matching the required keys."
+    )
+
+    agent = build_vision_solver_agent()
+    last_exc: Exception | None = None
+    final_text = ""
+
+    for attempt in range(1, 3):
+        try:
+            session_service = InMemorySessionService()
+            await session_service.create_session(
+                app_name="campus_resolve_adk",
+                user_id=user_id,
+                session_id=f"{session_id}-{attempt}",
+            )
+            runner = Runner(
+                agent=agent,
+                app_name="campus_resolve_adk",
+                session_service=session_service,
+            )
+            content = types.Content(
+                role="user",
+                parts=[
+                    types.Part.from_text(text=prompt),
+                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                ],
+            )
+            final_text = ""
+            async for event in runner.run_async(
+                user_id=user_id,
+                session_id=f"{session_id}-{attempt}",
+                new_message=content,
+            ):
+                if event.content and event.content.parts:
+                    for part in event.content.parts:
+                        if getattr(part, "text", None):
+                            final_text = part.text
+            if final_text:
+                break
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 2:
+                await asyncio.sleep(1.5)
+                continue
+            raise
+
+    if not final_text and last_exc:
+        raise last_exc
+
+    cleaned = final_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start >= 0 and end > start:
+        cleaned = cleaned[start : end + 1]
+    parsed = json.loads(cleaned)
+
+    valid_statuses = {
+        "Valid Issue Evidence",
+        "Needs Manual Verification",
+        "Unclear Image",
+        "Irrelevant Image",
+    }
+    validation_status = (
+        parsed.get("validation_status")
+        if parsed.get("validation_status") in valid_statuses
+        else "Needs Manual Verification"
+    )
+    allowed_cats = {
+        "Electricity", "Water", "Wi-Fi", "Computer",
+        "Projector", "Cleanliness", "Hostel", "Infrastructure", "Other",
+    }
+    category = (
+        parsed.get("category")
+        if parsed.get("category") in allowed_cats
+        else (selected_category if selected_category in allowed_cats else "Other")
+    )
+    severity = parsed.get("severity") if parsed.get("severity") in {"Low", "Medium", "High", "Critical"} else "Medium"
+    priority = parsed.get("priority") if parsed.get("priority") in {"Low", "Medium", "High", "Urgent"} else "Medium"
+    immediate = [str(x) for x in (parsed.get("immediate_actions") or [])[:6]]
+    permanent = [str(x) for x in (parsed.get("permanent_solution") or [])[:6]]
+    materials = [str(x) for x in (parsed.get("required_materials") or [])[:8]]
+    observation = str(parsed.get("ai_observation") or "Visual inspection completed.")
+    dept = str(parsed.get("recommended_department") or "General Campus Support")
+    issue_title = str(parsed.get("issue_title") or f"{category} Issue Report")[:140]
+    timeframe = parsed.get("indicative_resolution_timeframe")
+
+    text_lines = [
+        f"ISSUE DIAGNOSIS: {issue_title}",
+        f"Category: {category} | Severity: {severity} | Priority: {priority}",
+        f"Validation: {validation_status}",
+        f"Recommended Department: {dept}",
+        "",
+        "WHAT AI SEES IN THE IMAGE:",
+        observation,
+        "",
+        "IMMEDIATE SAFETY & FIRST-AID ACTIONS:",
+        *([f"{i + 1}. {s}" for i, s in enumerate(immediate)] or ["1. Keep safe distance and alert campus maintenance."]),
+        "",
+        "STEP-BY-STEP SOLVING IDEAS (RECOMMENDED SOLUTION):",
+        *([f"{i + 1}. {s}" for i, s in enumerate(permanent)] or ["1. Inspect and repair the affected campus asset safely."]),
+    ]
+    if materials:
+        text_lines.extend(["", f"MATERIALS / RESOURCES NEEDED: {', '.join(materials)}"])
+
+    return {
+        "model_used": GEMINI_MODEL,
+        "issue_title": issue_title,
+        "category": category,
+        "severity": severity,
+        "priority": priority,
+        "validation_status": validation_status,
+        "validation_reason": str(parsed.get("validation_reason") or "Submitted for administrator verification."),
+        "is_campus_maintenance_relevant": bool(
+            parsed.get("is_campus_maintenance_relevant", validation_status != "Irrelevant Image")
+        ),
+        "has_visible_issue_evidence": bool(
+            parsed.get("has_visible_issue_evidence", validation_status == "Valid Issue Evidence")
+        ),
+        "ai_observation": observation,
+        "recommended_department": dept,
+        "immediate_actions": immediate,
+        "permanent_solution": permanent,
+        "required_materials": materials,
+        "text_solution_guide": "\n".join(text_lines),
+        "estimated_resolution_time": f"AI-generated indicative estimate, subject to administrator verification{f' ({timeframe})' if timeframe else ''}.",
+        "confidence_label": (
+            f"Uncertainty Note: {parsed.get('uncertainty_note')}"
+            if parsed.get("uncertainty_note")
+            else "Uncertainty Note: Model probability score not emitted; visual inspection assists human review and is not definitive proof."
+        ),
+        "suggested_outcome_note": (
+            f"AI-Generated Suggested Outcome — Not Actual Resolution Evidence: {parsed.get('suggested_post_repair_outcome')}"
+            if parsed.get("suggested_post_repair_outcome")
+            else None
+        ),
+        "safeguard_notice": (
+            "AI analysis assists triage only and does not prove photo origin, recency, or campus authenticity. "
+            "All unclear cases remain eligible for manual verification."
+        ),
+    }

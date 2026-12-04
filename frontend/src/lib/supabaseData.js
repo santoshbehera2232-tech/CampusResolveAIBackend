@@ -125,8 +125,8 @@ export async function fetchStudentComplaintDetailDirect(sb, id) {
 
 export async function submitComplaintDirect(sb, userId, form, imageFile) {
   if (!userId) throw new Error('You must be signed in to submit a complaint.');
-  let imagePath = null;
-  if (imageFile) {
+  let imagePath = form.image_path || null;
+  if (imageFile && !imagePath) {
     const ext = imageFile.name?.split('.').pop()?.toLowerCase() || 'png';
     const path = `${userId}/${Date.now()}.${ext}`;
     const { error: upErr } = await sb.storage.from('complaint-images').upload(path, imageFile, { upsert: false });
@@ -134,23 +134,31 @@ export async function submitComplaintDirect(sb, userId, form, imageFile) {
     imagePath = path;
   }
 
-  const { data, error } = await sb
-    .from('complaints')
-    .insert({
-      student_id: userId,
-      title: form.title.trim(),
-      description: form.description.trim(),
-      location: form.location.trim(),
-      category: form.category,
-      language: form.language || 'en',
-      image_path: imagePath,
-      submission_idempotency_key: form.idempotency_key || null,
-      status: 'OPEN',
-      workflow_status: 'QUEUED'
-    })
-    .select('*')
-    .single();
+  const urgencyUpper = String(form.recommended_priority || form.urgency || 'MEDIUM').toUpperCase();
+  const normalizedUrgency =
+    urgencyUpper === 'URGENT'
+      ? 'HIGH'
+      : ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(urgencyUpper)
+        ? urgencyUpper
+        : 'MEDIUM';
 
+  const insertPayload = {
+    student_id: userId,
+    title: form.title.trim(),
+    description: form.description.trim(),
+    location: form.location.trim(),
+    category: form.category,
+    language: form.language || 'en',
+    image_path: imagePath,
+    urgency: normalizedUrgency,
+    submission_idempotency_key: form.idempotency_key || null,
+    ai_summary: form.ai_analysis?.ai_observation || null,
+    ai_understanding: form.ai_analysis ? { vision_analysis: form.ai_analysis } : null,
+    status: 'OPEN',
+    workflow_status: 'QUEUED'
+  };
+
+  const { data, error } = await sb.from('complaints').insert(insertPayload).select('*').single();
   if (error) throw new Error(error.message || 'Unable to submit complaint.');
   return { complaint: data, directSupabase: true };
 }

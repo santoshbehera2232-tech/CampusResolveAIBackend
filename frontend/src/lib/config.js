@@ -11,11 +11,22 @@ export function setRuntimeSupabaseFallback({ supabaseUrl, supabaseAnonKey }) {
 
 export function getRuntimeConfig() {
   const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  const adkBaseUrl = (
+    import.meta.env?.VITE_ADK_SERVICE_URL ||
+    (isLocalHost ? 'http://127.0.0.1:8001' : 'https://campusresolveaibackend-1.onrender.com')
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
   const base =
     typeof window !== 'undefined' && window.__CAMPUS_CONFIG__
-      ? { apiBaseUrl, ...window.__CAMPUS_CONFIG__ }
+      ? { apiBaseUrl, adkBaseUrl, ...window.__CAMPUS_CONFIG__ }
       : {
           apiBaseUrl,
+          adkBaseUrl,
           appBaseUrl: (import.meta.env?.VITE_APP_BASE_URL || 'http://localhost:3000').trim(),
           supabaseUrl: (import.meta.env?.VITE_SUPABASE_URL || '').trim(),
           supabaseAnonKey: (import.meta.env?.VITE_SUPABASE_ANON_KEY || '').trim(),
