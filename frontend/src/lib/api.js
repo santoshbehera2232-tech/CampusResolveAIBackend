@@ -1,12 +1,21 @@
 import { getRuntimeConfig } from './config.js';
 import { getSupabaseClient } from './supabase.js';
 
-async function getAuthHeader() {
+export async function getAuthHeader() {
   const sb = getSupabaseClient();
   if (!sb) return {};
   const { data } = await sb.auth.getSession();
   const token = data?.session?.access_token;
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Unable to read image file.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 function makeBackendUnavailableError(message) {
@@ -15,24 +24,14 @@ function makeBackendUnavailableError(message) {
   return err;
 }
 
-export async function apiRequest(path, { method = 'GET', body = null, isFormData = false } = {}) {
-  const authHeader = await getAuthHeader();
-  const headers = { ...authHeader };
-  if (!isFormData && body !== null) {
-    headers['Content-Type'] = 'application/json';
-  }
+export function isUnavailableError(err) {
+  return Boolean(err?.isBackendUnavailable || [404, 405, 502, 503, 504].includes(err?.status));
+}
 
-  const { apiBaseUrl } = getRuntimeConfig();
-  const targetUrl =
-    apiBaseUrl && path.startsWith('/') ? `${apiBaseUrl}${path}` : path;
-
+async function parseJsonFetch(targetUrl, options) {
   let res;
   try {
-    res = await fetch(targetUrl, {
-      method,
-      headers,
-      body: body === null ? undefined : isFormData ? body : JSON.stringify(body)
-    });
+    res = await fetch(targetUrl, options);
   } catch (networkErr) {
     throw makeBackendUnavailableError(networkErr?.message || 'Unable to reach backend API server.');
   }
@@ -53,12 +52,46 @@ export async function apiRequest(path, { method = 'GET', body = null, isFormData
     const err = new Error(data.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.data = data;
-    if ([404, 502, 503, 504].includes(res.status)) {
+    if ([404, 405, 502, 503, 504].includes(res.status)) {
       err.isBackendUnavailable = true;
     }
     throw err;
   }
   return data;
+}
+
+export async function apiRequest(path, { method = 'GET', body = null, isFormData = false } = {}) {
+  const authHeader = await getAuthHeader();
+  const headers = { ...authHeader };
+  if (!isFormData && body !== null) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const { apiBaseUrl } = getRuntimeConfig();
+  const targetUrl = apiBaseUrl && path.startsWith('/') ? `${apiBaseUrl}${path}` : path;
+
+  return parseJsonFetch(targetUrl, {
+    method,
+    headers,
+    body: body === null ? undefined : isFormData ? body : JSON.stringify(body)
+  });
+}
+
+export async function adkRequest(path, { method = 'POST', body = null } = {}) {
+  const authHeader = await getAuthHeader();
+  const { adkBaseUrl } = getRuntimeConfig();
+  if (!adkBaseUrl) {
+    throw makeBackendUnavailableError('ADK Vision service URL is not configured.');
+  }
+  const targetUrl = `${adkBaseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+  return parseJsonFetch(targetUrl, {
+    method,
+    headers: {
+      ...authHeader,
+      'Content-Type': 'application/json'
+    },
+    body: body === null ? undefined : JSON.stringify(body)
+  });
 }
 
 /**
@@ -70,7 +103,26 @@ export async function apiWithFallback(apiFn, fallbackFn) {
     return await apiFn();
   } catch (err) {
     const sb = getSupabaseClient();
-    if (sb && fallbackFn && (err?.isBackendUnavailable || [404, 502, 503, 504].includes(err?.status))) {
+    if (sb && fallbackFn && isUnavailableError(err)) {
+      return await fallbackFn(sb);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Tries Express API first, then Render/Local ADK Service, then optional Supabase fallback.
+ */
+export async function apiWithAdkOrFallback(apiFn, adkFn, fallbackFn = null) {
+  try {
+    return await apiFn();
+  } catch (err) {
+    if (!isUnavailableError(err)) throw err;
+    if (adkFn) {
+      return await adkFn();
+    }
+    const sb = getSupabaseClient();
+    if (sb && fallbackFn) {
       return await fallbackFn(sb);
     }
     throw err;

@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Check, Lightbulb, RefreshCw, X } from 'lucide-react';
 import { DashboardLayout } from '../../components/DashboardLayout.jsx';
 import { SeoHead } from '../../components/SeoHead.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { apiRequest, apiWithFallback } from '../../lib/api.js';
-import { fetchAdminCommandCenterDirect } from '../../lib/supabaseData.js';
+import { decideAdminRecommendationDirect, fetchAdminCommandCenterDirect } from '../../lib/supabaseData.js';
 
 export function AdminRecommendationsPage() {
+  const { user } = useAuth();
   const { addToast } = useToast();
   const [recs, setRecs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,10 +39,14 @@ export function AdminRecommendationsPage() {
       return;
     }
     try {
-      await apiRequest(`/api/ai/admin/recommendations/${rec.id}/decision`, {
-        method: 'POST',
-        body: { decision, apply_routing: decision === 'APPROVED' }
-      });
+      await apiWithFallback(
+        () =>
+          apiRequest(`/api/ai/admin/recommendations/${rec.id}/decision`, {
+            method: 'POST',
+            body: { decision, apply_routing: decision === 'APPROVED' }
+          }),
+        (sb) => decideAdminRecommendationDirect(sb, user?.id, rec.id, { decision, apply_routing: decision === 'APPROVED' })
+      );
       addToast(`Recommendation ${decision.toLowerCase()} by administrator.`, 'success');
       loadRecs(false);
     } catch (err) {

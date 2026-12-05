@@ -7,7 +7,7 @@ import { BeforeAfterComparison } from '../../components/BeforeAfterComparison.js
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { apiRequest, adkRequest, apiWithAdkOrFallback, apiWithFallback, fileToBase64 } from '../../lib/api.js';
 import { getSupabaseClient } from '../../lib/supabase.js';
 import {
   addAdminComplaintNoteDirect,
@@ -229,11 +229,26 @@ export function AdminComplaintsPage() {
       fd.append('after_image', afterFile);
       fd.append('resolution_description', afterDesc.trim());
       fd.append('mark_resolved', markResolvedOnVerify ? 'true' : 'false');
-      const res = await apiRequest(`/api/ai/admin/complaints/${detail.complaint.id}/resolution-verify`, {
-        method: 'POST',
-        body: fd,
-        isFormData: true
-      });
+      const res = await apiWithAdkOrFallback(
+        () =>
+          apiRequest(`/api/ai/admin/complaints/${detail.complaint.id}/resolution-verify`, {
+            method: 'POST',
+            body: fd,
+            isFormData: true
+          }),
+        async () => {
+          const imageBase64 = await fileToBase64(afterFile);
+          return adkRequest(`/ai/admin/complaints/${detail.complaint.id}/resolution-verify`, {
+            method: 'POST',
+            body: {
+              imageBase64,
+              mimeType: afterFile.type || 'image/jpeg',
+              resolution_description: afterDesc.trim(),
+              mark_resolved: markResolvedOnVerify
+            }
+          });
+        }
+      );
       addToast(
         res.verification
           ? `After-image uploaded. AI Check: ${res.verification.outcome}`
@@ -255,10 +270,18 @@ export function AdminComplaintsPage() {
     if (!detail?.complaint) return;
     setDraftingReport(true);
     try {
-      const res = await apiRequest(`/api/ai/admin/complaints/${detail.complaint.id}/resolution-report`, {
-        method: 'POST',
-        body: { resolution_notes: statusForm.resolution_notes || afterDesc }
-      });
+      const res = await apiWithAdkOrFallback(
+        () =>
+          apiRequest(`/api/ai/admin/complaints/${detail.complaint.id}/resolution-report`, {
+            method: 'POST',
+            body: { resolution_notes: statusForm.resolution_notes || afterDesc }
+          }),
+        () =>
+          adkRequest(`/ai/admin/complaints/${detail.complaint.id}/resolution-report`, {
+            method: 'POST',
+            body: { resolution_notes: statusForm.resolution_notes || afterDesc }
+          })
+      );
       if (res?.draft) {
         setStatusForm((prev) => ({
           ...prev,

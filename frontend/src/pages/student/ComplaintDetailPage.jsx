@@ -6,7 +6,7 @@ import { SeoHead } from '../../components/SeoHead.jsx';
 import { BeforeAfterComparison } from '../../components/BeforeAfterComparison.jsx';
 import { StatusBadge, UrgencyBadge } from '../../components/StatusBadge.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { apiRequest, apiWithFallback } from '../../lib/api.js';
+import { apiRequest, adkRequest, apiWithAdkOrFallback, apiWithFallback } from '../../lib/api.js';
 import { getSupabaseClient } from '../../lib/supabase.js';
 import { fetchStudentComplaintDetailDirect, withdrawComplaintDirect } from '../../lib/supabaseData.js';
 
@@ -81,10 +81,18 @@ export function ComplaintDetailPage() {
     }
     setConfirming(true);
     try {
-      await apiRequest(`/api/complaints/${id}/confirm-resolution`, {
-        method: 'POST',
-        body: { confirmed, feedback: feedback.trim() }
-      });
+      await apiWithAdkOrFallback(
+        () =>
+          apiRequest(`/api/complaints/${id}/confirm-resolution`, {
+            method: 'POST',
+            body: { confirmed, feedback: feedback.trim() }
+          }),
+        () =>
+          adkRequest(`/ai/complaints/${id}/confirm-resolution`, {
+            method: 'POST',
+            body: { confirmed, feedback: feedback.trim() }
+          })
+      );
       addToast(
         confirmed ? 'Thank you! Resolution confirmed.' : 'Complaint reopened and administrators notified.',
         confirmed ? 'success' : 'info'

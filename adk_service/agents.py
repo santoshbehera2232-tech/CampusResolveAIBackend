@@ -397,3 +397,152 @@ async def run_adk_vision_solver_agent(
             "All unclear cases remain eligible for manual verification."
         ),
     }
+
+
+def _extract_json_dict(raw_text: str) -> dict[str, Any]:
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start >= 0 and end > start:
+        cleaned = cleaned[start : end + 1]
+    return json.loads(cleaned)
+
+
+async def _run_multimodal_json_prompt(*, agent_name: str, instruction: str, parts: list[types.Part], session_id: str, user_id: str) -> dict[str, Any]:
+    import asyncio
+
+    if not is_gemini_configured():
+        raise RuntimeError("GEMINI_API_KEY is not configured on the ADK service.")
+
+    agent = LlmAgent(
+        name=agent_name,
+        model=GEMINI_MODEL,
+        description=agent_name,
+        instruction=instruction,
+    )
+    last_exc: Exception | None = None
+    for attempt in range(1, 3):
+        try:
+            session_service = InMemorySessionService()
+            await session_service.create_session(
+                app_name="campus_resolve_adk",
+                user_id=user_id,
+                session_id=f"{session_id}-{attempt}",
+            )
+            runner = Runner(agent=agent, app_name="campus_resolve_adk", session_service=session_service)
+            content = types.Content(role="user", parts=parts)
+            final_text = ""
+            async for event in runner.run_async(user_id=user_id, session_id=f"{session_id}-{attempt}", new_message=content):
+                if event.content and event.content.parts:
+                    for part in event.content.parts:
+                        if getattr(part, "text", None):
+                            final_text = part.text
+            if final_text:
+                return _extract_json_dict(final_text)
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 2:
+                await asyncio.sleep(1.5)
+                continue
+            raise
+    if last_exc:
+        raise last_exc
+    raise RuntimeError(f"Agent {agent_name} returned empty response.")
+
+
+async def run_adk_resolution_verify_agent(
+    *,
+    before_bytes: bytes | None,
+    before_mime: str,
+    after_bytes: bytes,
+    after_mime: str,
+    complaint: dict[str, Any],
+    resolution_description: str,
+    session_id: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """Compare before/after repair photographs with Google ADK Vision."""
+    parts: list[types.Part] = [
+        types.Part.from_text(
+            text=(
+                f"Compare the maintenance completion photo (After) against the original issue context"
+                f"{' and Before photo' if before_bytes else ''}.\n"
+                f"Ticket: {complaint.get('ticket_number', 'N/A')}\n"
+                f"Title: {complaint.get('title', '')}\n"
+                f"Category: {complaint.get('category', '')}\n"
+                f"Location: {complaint.get('location', '')}\n"
+                f"Resolution Summary: {resolution_description or 'None provided'}\n"
+            )
+        )
+    ]
+    if before_bytes:
+        parts.append(types.Part.from_text(text="BEFORE IMAGE (Original Complaint):"))
+        parts.append(types.Part.from_bytes(data=before_bytes, mime_type=before_mime))
+    parts.append(types.Part.from_text(text="AFTER IMAGE (Completion Photo):"))
+    parts.append(types.Part.from_bytes(data=after_bytes, mime_type=after_mime))
+
+    parsed = await _run_multimodal_json_prompt(
+        agent_name="campus_resolution_verify_agent",
+        instruction=(
+            "You are the CampusResolve AI Visual Resolution Verifier. Return STRICT JSON only (no markdown fences) with keys: "
+            "outcome ('Resolution Evidence Looks Consistent' | 'Further Inspection Recommended' | 'Insufficient Visual Evidence'), "
+            "summary (2-3 sentence factual comparison), remaining_risks (array of strings), requires_admin_approval (true)."
+        ),
+        parts=parts,
+        session_id=session_id,
+        user_id=user_id,
+    )
+    valid = {
+        "Resolution Evidence Looks Consistent",
+        "Further Inspection Recommended",
+        "Insufficient Visual Evidence",
+    }
+    outcome = parsed.get("outcome") if parsed.get("outcome") in valid else "Further Inspection Recommended"
+    return {
+        "model_used": GEMINI_MODEL,
+        "outcome": outcome,
+        "summary": str(parsed.get("summary") or "Visual comparison completed. Authorized administrator confirmation required."),
+        "remaining_risks": [str(x) for x in (parsed.get("remaining_risks") or [])[:5]],
+        "requires_admin_approval": True,
+        "verified_at": datetime.now(timezone.utc).isoformat() if "datetime" in globals() else __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+    }
+
+
+async def run_adk_resolution_report_agent(
+    *,
+    complaint: dict[str, Any],
+    resolution_notes: str,
+    session_id: str,
+    user_id: str,
+) -> dict[str, Any]:
+    """Draft structured root_cause, actions_taken, preventive_measures, resolution_summary for admin review."""
+    parsed = await _run_multimodal_json_prompt(
+        agent_name="campus_resolution_report_agent",
+        instruction=(
+            "Draft a structured campus maintenance resolution report for admin review. Return STRICT JSON only (no markdown fences) with keys: "
+            "root_cause, actions_taken, preventive_measures, resolution_summary."
+        ),
+        parts=[
+            types.Part.from_text(
+                text=(
+                    f"Ticket: {complaint.get('ticket_number')}\n"
+                    f"Title: {complaint.get('title')}\n"
+                    f"Category: {complaint.get('category')}\n"
+                    f"Location: {complaint.get('location')}\n"
+                    f"Description: {complaint.get('description')}\n"
+                    f"Admin Notes: {resolution_notes or complaint.get('resolution_notes') or 'Pending final notes'}"
+                )
+            )
+        ],
+        session_id=session_id,
+        user_id=user_id,
+    )
+    return {
+        "model_used": GEMINI_MODEL,
+        "root_cause": str(parsed.get("root_cause") or ""),
+        "actions_taken": str(parsed.get("actions_taken") or ""),
+        "preventive_measures": str(parsed.get("preventive_measures") or ""),
+        "resolution_summary": str(parsed.get("resolution_summary") or ""),
+    }

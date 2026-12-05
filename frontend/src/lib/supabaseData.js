@@ -551,3 +551,28 @@ export async function fetchAdminCommandCenterDirect(sb) {
     }
   };
 }
+
+export async function decideAdminRecommendationDirect(sb, adminId, recId, { decision, decision_note, apply_routing }) {
+  const { data: rec, error } = await sb
+    .from('ai_recommendations')
+    .update({
+      status: decision,
+      reviewed_by: adminId,
+      reviewed_at: new Date().toISOString(),
+      decision_note: decision_note || null
+    })
+    .eq('id', recId)
+    .select()
+    .single();
+  if (error) throw new Error(error.message || 'Unable to save recommendation decision.');
+
+  if (decision === 'APPROVED' && apply_routing && rec.complaint_id) {
+    const patch = {};
+    if (rec.recommended_department_id) patch.assigned_department_id = rec.recommended_department_id;
+    if (rec.recommended_priority) patch.urgency = rec.recommended_priority;
+    if (Object.keys(patch).length > 0) {
+      await sb.from('complaints').update(patch).eq('id', rec.complaint_id);
+    }
+  }
+  return { recommendation: rec };
+}

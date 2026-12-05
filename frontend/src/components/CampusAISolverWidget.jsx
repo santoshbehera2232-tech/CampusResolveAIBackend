@@ -17,9 +17,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
-import { apiRequest, apiWithFallback } from '../lib/api.js';
-import { getRuntimeConfig } from '../lib/config.js';
-import { getSupabaseClient } from '../lib/supabase.js';
+import { adkRequest, apiRequest, apiWithAdkOrFallback, apiWithFallback, fileToBase64 } from '../lib/api.js';
 import { submitComplaintDirect } from '../lib/supabaseData.js';
 
 const CATEGORIES = [
@@ -33,15 +31,6 @@ const VALIDATION_BADGES = {
   'Unclear Image': 'bg-orange-50 text-orange-800 border-orange-200 dark:bg-orange-950/60 dark:text-orange-300 dark:border-orange-800',
   'Irrelevant Image': 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
 };
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Unable to read image file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 function buildFallbackTextGuide(a) {
   if (!a) return '';
@@ -123,36 +112,6 @@ export function CampusAISolverWidget({ compact = false, onComplaintCreated = nul
     if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
-  const analyzeViaAdkService = async () => {
-    const sb = getSupabaseClient();
-    const token = sb ? (await sb.auth.getSession()).data?.session?.access_token : '';
-    if (!token) throw new Error('Please sign in first to run AI image analysis.');
-
-    const { adkBaseUrl } = getRuntimeConfig();
-    if (!adkBaseUrl) throw new Error('ADK Vision service URL is not configured.');
-
-    const imageBase64 = await fileToBase64(imageFile);
-    const resp = await fetch(`${adkBaseUrl}/ai/analyze-image`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        imageBase64,
-        mimeType: imageFile.type || 'image/jpeg',
-        description: form.description,
-        location: form.location,
-        category: form.category
-      })
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(data.error || `AI analysis failed (${resp.status})`);
-    }
-    return data;
-  };
-
   const handleAnalyze = async (e) => {
     e.preventDefault();
     if (!imageFile) {
@@ -167,20 +126,27 @@ export function CampusAISolverWidget({ compact = false, onComplaintCreated = nul
       fd.append('location', form.location);
       fd.append('category', form.category);
 
-      let res;
-      try {
-        res = await apiRequest('/api/ai/analyze-image', {
-          method: 'POST',
-          body: fd,
-          isFormData: true
-        });
-      } catch (apiErr) {
-        if (apiErr?.isBackendUnavailable || [404, 502, 503, 504].includes(apiErr?.status)) {
-          res = await analyzeViaAdkService();
-        } else {
-          throw apiErr;
+      const res = await apiWithAdkOrFallback(
+        () =>
+          apiRequest('/api/ai/analyze-image', {
+            method: 'POST',
+            body: fd,
+            isFormData: true
+          }),
+        async () => {
+          const imageBase64 = await fileToBase64(imageFile);
+          return adkRequest('/ai/analyze-image', {
+            method: 'POST',
+            body: {
+              imageBase64,
+              mimeType: imageFile.type || 'image/jpeg',
+              description: form.description,
+              location: form.location,
+              category: form.category
+            }
+          });
         }
-      }
+      );
       setResult(res);
       addToast('AI analyzed the image and generated solving ideas.', 'success');
     } catch (err) {
